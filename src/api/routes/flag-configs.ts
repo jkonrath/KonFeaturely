@@ -1,0 +1,104 @@
+import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
+import { and, eq } from "drizzle-orm";
+import { getDb } from "@/db/client";
+import { flagConfigs } from "@/db/schema";
+import type { AppEnv } from "../env";
+import { checkConfig } from "../flag-rules";
+import { formatFlagConfig } from "../format";
+import { findEnvironment, findFlag, findProject } from "../resolve";
+import { ok, Rollout, RuleInput } from "../schemas";
+
+const ConfigParams = z.object({ project: z.string(), flag: z.string(), environment: z.string() });
+const PATH = "/v1/projects/{project}/flags/{flag}/environments/{environment}";
+
+const getConfig = createRoute({
+  method: "get",
+  path: PATH,
+  request: { params: ConfigParams },
+  responses: { 200: ok("The flag config.") },
+});
+
+const replaceConfig = createRoute({
+  method: "put",
+  path: PATH,
+  request: {
+    params: ConfigParams,
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z.strictObject({
+            enabled: z.boolean(),
+            default_variation: z.string(),
+            off_variation: z.string(),
+            rules: z.array(RuleInput).max(50).default([]),
+            rollout: Rollout.nullable().optional(),
+          }),
+        },
+      },
+    },
+  },
+  responses: { 200: ok("The new flag config.") },
+});
+
+const toggleConfig = createRoute({
+  method: "post",
+  path: `${PATH}/toggle`,
+  request: {
+    params: ConfigParams,
+    body: { required: false, content: { "application/json": { schema: z.strictObject({ enabled: z.boolean().optional() }) } } },
+  },
+  responses: { 200: ok("The updated flag config.") },
+});
+
+async function loadConfig(sandboxId: string, params: z.infer<typeof ConfigParams>) {
+  const project = await findProject(sandboxId, params.project);
+  const flag = await findFlag(project.id, params.flag);
+  const env = await findEnvironment(project.id, params.environment);
+  const [config] = await getDb()
+    .select()
+    .from(flagConfigs)
+    .where(and(eq(flagConfigs.flagId, flag.id), eq(flagConfigs.environmentId, env.id)));
+  return { flag, env, config };
+}
+
+export function registerFlagConfigs(app: OpenAPIHono<AppEnv>) {
+  app.openapi(getConfig, async (c) => {
+    const { config } = await loadConfig(c.var.auth.sandboxId, c.req.valid("param"));
+    return c.json(formatFlagConfig(config), 200);
+  });
+
+  app.openapi(replaceConfig, async (c) => {
+    const { flag, config } = await loadConfig(c.var.auth.sandboxId, c.req.valid("param"));
+    const body = c.req.valid("json");
+    const { rules, rollout } = checkConfig(flag.variations, body);
+    const updated = {
+      ...config,
+      enabled: body.enabled,
+      defaultVariation: body.default_variation,
+      offVariation: body.off_variation,
+      rules,
+      rollout,
+      updatedAt: new Date(),
+    };
+    await getDb()
+      .update(flagConfigs)
+      .set(updated)
+      .where(and(eq(flagConfigs.flagId, config.flagId), eq(flagConfigs.environmentId, config.environmentId)));
+    return c.json(formatFlagConfig(updated), 200);
+  });
+
+  app.openapi(toggleConfig, async (c) => {
+    const { config } = await loadConfig(c.var.auth.sandboxId, c.req.valid("param"));
+    // With no body, flip the current state.
+    let body: { enabled?: boolean } = {};
+    if (c.req.header("content-type")?.includes("application/json")) body = c.req.valid("json") ?? {};
+    const enabled = body.enabled ?? !config.enabled;
+    const updated = { ...config, enabled, updatedAt: new Date() };
+    await getDb()
+      .update(flagConfigs)
+      .set({ enabled, updatedAt: updated.updatedAt })
+      .where(and(eq(flagConfigs.flagId, config.flagId), eq(flagConfigs.environmentId, config.environmentId)));
+    return c.json(formatFlagConfig(updated), 200);
+  });
+}
