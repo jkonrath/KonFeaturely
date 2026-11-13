@@ -1,0 +1,237 @@
+# AGENTS.md
+
+A guide for AI coding agents (and humans) working in this repo. It covers what the
+project is, how it's built, and the rules for changing it. `CLAUDE.md` points here,
+so Claude Code reads this file too.
+
+## Keep the docs current (required)
+
+If you change how the project works, update the docs in the same PR. That means:
+
+- Edit this file when you change the architecture, data model, stack, scripts,
+  environment variables, migrations, testing, or conventions described here.
+- For anything too detailed for this file (how a subsystem works, a design decision
+  and why, a gotcha you hit), add or update a Markdown file under `.claude/docs/`
+  and link it from the [Further docs](#further-docs) section below.
+- When you finish an in-flight item listed under [Status](#status), move it into
+  the main sections and remove it from the list.
+
+A PR that changes behavior without touching the docs is incomplete. If nothing here
+needed to change, say so in the PR description.
+
+## What KonFeaturely is
+
+A small demo feature-flag API, built spec-first to showcase API documentation.
+Teams create flags per project and environment, set targeting rules and percentage
+rollouts, and evaluate flags for a user or any other context. Anyone can create a
+throwaway sandbox with `POST /v1/sandbox` and get API keys back, with no sign-up.
+
+There are two repos:
+
+- **This repo** is the product: the API, its database, and the OpenAPI spec.
+- **A separate docs repo** (not created yet) imports `openapi/konfeaturely.yaml`
+  and builds the Fern docs site, SDKs, and Postman collection. Keep Fern-specific
+  config (such as `x-fern-*` extensions) out of this repo.
+
+## Stack
+
+| Piece | What we use |
+| --- | --- |
+| Runtime and hosting | Next.js 16 (App Router) on Vercel, Node 22 |
+| HTTP framework | Hono, via `@hono/zod-openapi` (Zod 4 for request validation) |
+| Database | Turso (hosted libSQL/SQLite) in production; a local SQLite file in development and tests |
+| ORM and migrations | Drizzle ORM and drizzle-kit |
+| API contract | OpenAPI 3.1, `openapi/konfeaturely.yaml`, linted with Redocly CLI |
+| Tests | Vitest 3 (pinned to 3.x; npm 10 crashes on Vitest 4's peer deps), Ajv for contract checks |
+| CI | GitHub Actions, `.github/workflows/ci.yml` |
+
+## Repository layout
+
+| Path | What's there |
+| --- | --- |
+| `openapi/konfeaturely.yaml` | The spec. It's the source of truth for every endpoint, schema, and error code. |
+| `app/v1/[[...route]]/route.ts` | The only Next.js route that matters: it hands every `/v1/*` request to the Hono app. |
+| `app/page.tsx`, `app/layout.tsx` | A minimal landing page. |
+| `src/api/app.ts` | Builds the Hono app: request IDs, auth middleware, route registration, 400/404/500 handling. |
+| `src/api/routes/` | One file per resource. Each exports a `register*` function that adds its routes. |
+| `src/api/auth.ts` | API key auth middleware and key generation. |
+| `src/api/errors.ts` | `ApiError` and the error response shape. Error types and codes mirror the spec's enums. |
+| `src/api/schemas.ts` | Zod versions of the spec's request schemas. |
+| `src/api/format.ts` | Turns database rows into the spec's response shapes (snake_case, ISO 8601 times). |
+| `src/api/resolve.ts` | Looks up projects, environments, and flags by ID or key. |
+| `src/api/pagination.ts` | Cursor pagination helper. |
+| `src/api/flag-rules.ts` | Validation for variations, targeting rules, and rollouts (the 422 checks). |
+| `src/api/seed.ts` | The demo project, environments, and flags every new sandbox starts with. |
+| `src/api/ids.ts`, `time.ts` | Prefixed IDs, SHA-256 hashing, ISO timestamps. |
+| `src/db/schema.ts` | The Drizzle schema. |
+| `src/db/client.ts` | `getDb()`, the lazily created database client. |
+| `drizzle/` | Generated SQL migrations plus drizzle-kit's snapshots and journal. Don't hand-edit the snapshots. |
+| `tests/` | Vitest tests and the contract checker. |
+| `.claude/docs/` | Deeper notes for agents. See [Further docs](#further-docs). |
+
+## Architecture
+
+### Request flow
+
+1. Vercel routes `/v1/*` to `app/v1/[[...route]]/route.ts`, which passes the
+   request to the Hono app from `src/api/app.ts`.
+2. Middleware gives every request an ID (`req_...`), returned in `X-Request-Id`
+   and in every error body.
+3. `authenticate` (`src/api/auth.ts`) checks the `Authorization: Bearer <key>`
+   header, except on the public routes `GET /v1/health` and `POST /v1/sandbox`.
+   It hashes the key, looks it up, rejects revoked keys and expired sandboxes,
+   and limits client keys to the evaluate endpoints. It then sets `c.var.auth`
+   to `{ sandboxId, keyId, keyType }`.
+4. The route handler validates input with its Zod schema, reads or writes the
+   database, and returns the row through a `format*` function.
+5. Errors: throw `ApiError(type, code, message, param)` from anywhere. The
+   app's `onError` turns it into the spec's error body, and the status code comes
+   from the error type (400, 401, 403, 404, 409, 422, 429, 500). Zod failures
+   become a 400 with `missing_parameter` or `invalid_parameter`. Anything else is
+   logged with the request ID and returned as a 500 `internal_error`.
+
+### Multi-tenancy
+
+Every sandbox is an isolated tenant. Every query must be scoped to
+`c.var.auth.sandboxId`, directly (projects, API keys) or through a parent you
+already resolved inside the sandbox (environments, flags, configs through
+their project). The `find*` helpers in `src/api/resolve.ts` do this; use them.
+
+### Conventions
+
+- **Spec first.** Change `openapi/konfeaturely.yaml` before or with the code, never
+  after. The Zod schemas validate input, but the spec is what clients and docs see,
+  and the tests check responses against it.
+- **IDs and keys.** IDs are prefixed random strings (`sbx_`, `key_`, `proj_`,
+  `env_`, `flag_`, `rule_`, `req_`). Projects, environments, and flags also have a
+  user-chosen `key`. Path parameters accept either; keys can't contain
+  underscores, so the two never collide.
+- **API key secrets** start with `kf_sk_` (server) or `kf_ck_` (client). Only the
+  SHA-256 hash and a 10-character prefix are stored. The secret is shown once.
+- **Timestamps** are stored as Unix milliseconds and returned as ISO 8601 UTC to
+  the second, through `iso()` in `src/api/time.ts`.
+- **Responses** use snake_case. Build them with the `format*` functions, not
+  inline objects.
+- **Lists** use cursor pagination (`limit` 1-100, default 20; `cursor`) and return
+  `{ data, has_more, next_cursor }`. Use `paginate()` from `src/api/pagination.ts`.
+- **Multi-row writes** go through `db.batch([...])` so they succeed or fail together.
+- **Deletes cascade in code.** SQLite foreign keys aren't enforced, so a handler
+  that deletes a parent also deletes its children in the same batch.
+- **Uniqueness conflicts:** catch the insert error with `isUniqueViolation()` and
+  throw a 409 `key_already_exists`.
+- **New routes:** define them with `createRoute` in a file under
+  `src/api/routes/`, export a `register*` function, and call it in `createApp()`.
+
+## Data model
+
+Defined in `src/db/schema.ts`. All tables are SQLite; JSON columns are stored as text.
+
+| Table | Key columns | Notes |
+| --- | --- | --- |
+| `sandboxes` | `id`, `created_at`, `expires_at` | One per tenant. Lives 7 days (`SANDBOX_LIFETIME_MS` in `routes/sandbox.ts`). |
+| `api_keys` | `id`, `sandbox_id`, `type` (`server` or `client`), `prefix`, `secret_hash`, `revoked_at` | Unique on `secret_hash`. A sandbox can't revoke its last server key. |
+| `projects` | `id`, `sandbox_id`, `key`, `name` | Unique on (`sandbox_id`, `key`). New projects get default environments. |
+| `environments` | `id`, `project_id`, `key`, `name` | Unique on (`project_id`, `key`). A project can't delete its last environment. |
+| `flags` | `id`, `project_id`, `key`, `type`, `variations` (JSON), `tags` (JSON), `archived_at` | Unique on (`project_id`, `key`). Types: `boolean`, `string`, `number`, `json`. Boolean flags default to `on`/`off` variations. |
+| `flag_configs` | (`flag_id`, `environment_id`), `enabled`, `default_variation`, `off_variation`, `rules` (JSON), `rollout` (JSON) | One row per flag per environment, created whenever a flag or an environment is created. |
+
+Hierarchy: sandbox → API keys and projects → environments and flags → one flag
+config for each (flag, environment) pair.
+
+A **rule** matches one context `attribute` with an `operator` (`in`, `not_in`,
+`contains`, `starts_with`, `ends_with`, `lt`, `lte`, `gt`, `gte`) against
+`values`, and serves either a `variation` or a `rollout`. A **rollout** splits
+traffic by integer `weights` that add up to 100, bucketed by a context attribute
+(`bucket_by`, default `key`).
+
+New sandboxes are seeded from `src/api/seed.ts` with a demo project, three
+environments, and four flags set up so every evaluation reason shows up somewhere.
+If you change seed data, keep that property.
+
+## Database and migrations
+
+- `getDb()` connects on first use to `TURSO_DATABASE_URL`, or to `file:local.db`
+  when it's unset. On Vercel it throws a clear error if the URL is missing,
+  because Vercel's file system is read-only.
+- To change the schema: edit `src/db/schema.ts`, run `npm run db:generate`, and
+  commit the new SQL file in `drizzle/` with its updated `meta/` snapshot and
+  journal. Never edit a migration that's already on `main`; add a new one.
+- **Migrations run automatically on deploy.** `npm run build` is
+  `drizzle-kit migrate && next build`, so every Vercel build (preview and
+  production) migrates Turso when the `TURSO_*` env vars are set. Previews and
+  production share one database, so migrations must be safe to run against live
+  data and must stay compatible with the code that's still deployed.
+- `npm run db:migrate` targets `./local.db` unless `TURSO_DATABASE_URL` and
+  `TURSO_AUTH_TOKEN` are exported in your shell. Vercel's env vars don't apply
+  locally. Don't ask the project owner to run local database steps; automate them
+  in the build or CI instead.
+
+## Environment variables
+
+| Variable | Where | Purpose |
+| --- | --- | --- |
+| `TURSO_DATABASE_URL` | Vercel (all environments) | The Turso database, such as `libsql://<db>.turso.io`. Leave unset locally to use `./local.db`. |
+| `TURSO_AUTH_TOKEN` | Vercel (all environments) | Turso auth token. Not needed for a local file. |
+| `VERCEL` | Set by Vercel | `getDb()` uses it to refuse the local-file fallback on Vercel. |
+
+`.env.example` lists the variables. `.env*` files are gitignored; never commit secrets.
+
+## Testing
+
+```sh
+npm test            # Vitest
+npm run typecheck   # tsc --noEmit
+npm run lint:spec   # Redocly: lint the spec and check every example against its schema
+```
+
+- `tests/setup.ts` gives each test file a fresh temporary SQLite database with
+  every migration applied, so tests need no setup and don't touch `local.db`.
+- Tests call the Hono app in process (`app.request`). No server runs.
+- **Responses are validated against the spec.** Use `contract(method, specPath,
+  path, opts)` from `tests/helpers.ts`. It calls the API and checks the status and
+  body against the matching operation in `openapi/konfeaturely.yaml` using Ajv
+  (`tests/spec.ts`). An undocumented status code or a schema mismatch fails the
+  test. Use `call()` only when you don't want the contract check.
+- `newSandbox()` in `tests/helpers.ts` creates a sandbox and returns its keys and
+  demo project.
+- Every new endpoint needs contract tests for its success responses and its
+  documented errors.
+
+CI (`.github/workflows/ci.yml`) runs on every PR and push to `main`:
+`npm ci`, `lint:spec`, `typecheck`, `test`, then `build`. In CI, `build` migrates a
+throwaway `local.db`, since no Turso variables are set.
+
+## Running locally
+
+```sh
+npm install
+npm run db:migrate   # creates ./local.db
+npm run dev          # http://localhost:3000/v1/health
+npm run preview:spec # browse the spec as reference docs
+```
+
+Vercel preview URLs (`*.vercel.app`) aren't reachable from Claude's cloud
+containers. To check a deploy, ask the project owner to open the preview.
+
+## Status
+
+What `main` contains today: health, sandbox, API keys, projects, environments,
+flags (including archive and unarchive), and flag configs (including toggle).
+
+In flight or planned (the spec already describes these, but `main` doesn't
+implement them yet):
+
+- **Evaluation** (`POST /v1/evaluate`, `POST /v1/evaluate/batch`): in PR #4.
+  Bucketing uses SHA-256 of `{flag key}.{bucket_by value}`, first 32 bits scaled
+  to 0-100.
+- **Rate limits** (60 requests per minute per key, `X-RateLimit-*` headers) and
+  **idempotency keys**: next.
+- **Webhooks** (with signed deliveries and retries) and **audit events**
+  (`/v1/projects/{project}/events`): after that.
+
+## Further docs
+
+Deeper notes live in `.claude/docs/`. Add a file there for any subsystem or
+decision that needs more than a paragraph here, and link it below.
+
+- [.claude/docs/README.md](.claude/docs/README.md): what belongs in that folder and how to write it.
