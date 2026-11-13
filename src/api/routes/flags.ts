@@ -1,7 +1,8 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { environments, flagConfigs, flags, type Variation } from "@/db/schema";
+import { environments, events, flagConfigs, flags, type Variation } from "@/db/schema";
+import { diffOf, newEvent, publish } from "@/webhooks/events";
 import type { AppEnv } from "../env";
 import { ApiError } from "../errors";
 import { checkVariations, initialConfig, variationsUsedBy } from "../flag-rules";
@@ -142,14 +143,26 @@ export function registerFlags(app: OpenAPIHono<AppEnv>) {
     const db = getDb();
     const envs = await db.select({ id: environments.id }).from(environments).where(eq(environments.projectId, project.id));
     const configs = envs.map((e) => initialConfig(flag.id, e.id, variations, now));
+    const event = newEvent({
+      projectId: project.id,
+      type: "flag.created",
+      flagId: flag.id,
+      actorKeyId: c.var.auth.keyId,
+      diff: { before: null, after: formatFlag(flag) },
+    });
     try {
-      await db.batch([db.insert(flags).values(flag), ...(configs.length ? [db.insert(flagConfigs).values(configs)] : [])]);
+      await db.batch([
+        db.insert(flags).values(flag),
+        ...(configs.length ? [db.insert(flagConfigs).values(configs)] : []),
+        db.insert(events).values(event),
+      ]);
     } catch (err) {
       if (isUniqueViolation(err)) {
         throw new ApiError("conflict_error", "key_already_exists", `A flag with key "${body.key}" already exists in this project.`, "key");
       }
       throw err;
     }
+    await publish(event);
     return c.json(formatFlag(flag), 201);
   });
 
@@ -191,10 +204,17 @@ export function registerFlags(app: OpenAPIHono<AppEnv>) {
       variations,
       updatedAt: new Date(),
     };
-    await db
-      .update(flags)
-      .set({ name: updated.name, description: updated.description, tags: updated.tags, variations, updatedAt: updated.updatedAt })
-      .where(eq(flags.id, flag.id));
+    const diff = diffOf(formatFlag(flag), formatFlag(updated));
+    if (!diff) return c.json(formatFlag(flag), 200);
+    const event = newEvent({ projectId: project.id, type: "flag.updated", flagId: flag.id, actorKeyId: c.var.auth.keyId, diff });
+    await db.batch([
+      db
+        .update(flags)
+        .set({ name: updated.name, description: updated.description, tags: updated.tags, variations, updatedAt: updated.updatedAt })
+        .where(eq(flags.id, flag.id)),
+      db.insert(events).values(event),
+    ]);
+    await publish(event);
     return c.json(formatFlag(updated), 200);
   });
 
@@ -205,7 +225,20 @@ export function registerFlags(app: OpenAPIHono<AppEnv>) {
     if ((flag.archivedAt !== null) === archive) return c.json(formatFlag(flag), 200);
     const now = new Date();
     const updated = { ...flag, archivedAt: archive ? now : null, updatedAt: now };
-    await getDb().update(flags).set({ archivedAt: updated.archivedAt, updatedAt: now }).where(eq(flags.id, flag.id));
+    // Unarchiving is a flag.updated event; the spec has no flag.unarchived.
+    const event = newEvent({
+      projectId: project.id,
+      type: archive ? "flag.archived" : "flag.updated",
+      flagId: flag.id,
+      actorKeyId: c.var.auth.keyId,
+      diff: diffOf(formatFlag(flag), formatFlag(updated))!,
+    });
+    const db = getDb();
+    await db.batch([
+      db.update(flags).set({ archivedAt: updated.archivedAt, updatedAt: now }).where(eq(flags.id, flag.id)),
+      db.insert(events).values(event),
+    ]);
+    await publish(event);
     return c.json(formatFlag(updated), 200);
   };
 

@@ -1,4 +1,4 @@
-import type { apiKeys, environments, flagConfigs, flags, projects, sandboxes } from "@/db/schema";
+import type { apiKeys, environments, events, flagConfigs, flags, projects, sandboxes, webhookDeliveries, webhooks } from "@/db/schema";
 import { iso } from "./time";
 
 // Database rows -> the response shapes in openapi/konfeaturely.yaml.
@@ -59,4 +59,40 @@ export const formatFlagConfig = (c: typeof flagConfigs.$inferSelect) => ({
   rules: c.rules,
   rollout: c.rollout,
   updated_at: iso(c.updatedAt),
+});
+
+export const formatEvent = (e: typeof events.$inferSelect) => ({
+  id: e.id,
+  type: e.type,
+  project_id: e.projectId,
+  flag_id: e.flagId,
+  environment_id: e.environmentId,
+  actor_key_id: e.actorKeyId,
+  diff: e.diff,
+  created_at: iso(e.createdAt),
+});
+
+export const formatWebhook = (w: typeof webhooks.$inferSelect) => ({
+  id: w.id,
+  project_id: w.projectId,
+  url: w.url,
+  description: w.description,
+  events: w.events,
+  secret: w.secret,
+  enabled: w.enabled,
+  created_at: iso(w.createdAt),
+  updated_at: iso(w.updatedAt),
+});
+
+export const formatDelivery = (d: typeof webhookDeliveries.$inferSelect) => ({
+  id: d.id,
+  webhook_id: d.webhookId,
+  event_id: d.eventId,
+  event_type: d.eventType,
+  status: d.status,
+  attempts: d.attempts,
+  response_code: d.responseCode,
+  created_at: iso(d.createdAt),
+  last_attempt_at: iso(d.lastAttemptAt),
+  next_attempt_at: iso(d.nextAttemptAt),
 });

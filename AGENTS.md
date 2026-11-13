@@ -64,6 +64,10 @@ There are two repos:
 | `src/api/rate-limit.ts` | Rate limit middleware: 60 requests per minute per key, `X-RateLimit-*` headers. |
 | `src/api/idempotency.ts` | Idempotency-Key middleware: saves and replays POST responses for 24 hours. |
 | `src/api/client-ip.ts` | Reads the caller's IP from `X-Forwarded-For`. |
+| `src/api/background.ts` | `runInBackground()` (work after the response, via Vercel's `waitUntil`) and `flushBackground()` for tests. |
+| `src/webhooks/events.ts` | Audit events: `newEvent`, `diffOf`, and `publish`, which queues webhook deliveries. |
+| `src/webhooks/deliver.ts` | Webhook signing, delivery attempts, the retry schedule, and the retry sweep. |
+| `src/webhooks/url.ts` | Checks that a webhook URL is public HTTPS. |
 | `src/api/seed.ts` | The demo project, environments, and flags every new sandbox starts with. |
 | `src/eval/engine.ts` | The evaluation engine: rule matching, bucketing, and evaluation order. No HTTP or database code. |
 | `src/api/ids.ts`, `time.ts` | Prefixed IDs, SHA-256 hashing, ISO timestamps. |
@@ -93,7 +97,11 @@ There are two repos:
    `Idempotency-Key`. See
    [.claude/docs/rate-limits-idempotency.md](.claude/docs/rate-limits-idempotency.md).
 5. The route handler validates input with its Zod schema, reads or writes the
-   database, and returns the row through a `format*` function.
+   database, and returns the row through a `format*` function. Flag and config
+   changes also write an audit event and queue webhook deliveries, which are sent
+   after the response. After any authenticated request, due webhook retries are
+   attempted in the background. See
+   [.claude/docs/webhooks-events.md](.claude/docs/webhooks-events.md).
 6. Errors: throw `ApiError(type, code, message, param)` from anywhere. The
    app's `onError` turns it into the spec's error body, and the status code comes
    from the error type (400, 401, 403, 404, 409, 422, 429, 500). Zod failures
@@ -129,6 +137,9 @@ their project). The `find*` helpers in `src/api/resolve.ts` do this; use them.
   that deletes a parent also deletes its children in the same batch.
 - **Uniqueness conflicts:** catch the insert error with `isUniqueViolation()` and
   throw a 409 `key_already_exists`.
+- **Audit events:** a handler that changes a flag or flag config inserts a
+  `newEvent()` row in the same batch as the change, then calls `publish()`. Skip
+  both when `diffOf()` finds no change.
 - **New routes:** define them with `createRoute` in a file under
   `src/api/routes/`, export a `register*` function, and call it in `createApp()`.
 
@@ -146,9 +157,13 @@ Defined in `src/db/schema.ts`. All tables are SQLite; JSON columns are stored as
 | `rate_limits` | (`bucket`, `window_start`), `count` | One row per key or IP per minute. Old windows are pruned. |
 | `idempotency_keys` | (`scope`, `key`), `request_hash`, `status`, `response_status`, `response_body` | Saved POST responses. Ignored and pruned after 24 hours. |
 | `flag_configs` | (`flag_id`, `environment_id`), `enabled`, `default_variation`, `off_variation`, `rules` (JSON), `rollout` (JSON) | One row per flag per environment, created whenever a flag or an environment is created. |
+| `events` | `id`, `project_id`, `type`, `flag_id`, `environment_id`, `actor_key_id`, `diff` (JSON) | The audit log. Also holds `webhook.test` events, which are never listed. |
+| `webhooks` | `id`, `project_id`, `url`, `events` (JSON), `secret`, `enabled` | Webhook endpoints. |
+| `webhook_deliveries` | `id`, `webhook_id`, `event_id`, `status`, `attempts`, `response_code`, `next_attempt_at` | One per event per endpoint. Retried until it succeeds or reaches 5 attempts. |
 
-Hierarchy: sandbox → API keys and projects → environments and flags → one flag
-config for each (flag, environment) pair.
+Hierarchy: sandbox → API keys and projects → environments, flags, webhooks, and
+events → one flag config for each (flag, environment) pair, and deliveries per
+webhook.
 
 A **rule** matches one context `attribute` with an `operator` (`in`, `not_in`,
 `contains`, `starts_with`, `ends_with`, `lt`, `lte`, `gt`, `gte`) against
@@ -237,16 +252,15 @@ containers. To check a deploy, ask the project owner to open the preview.
 
 ## Status
 
-What `main` contains today: health, sandbox, API keys, projects, environments,
-flags (including archive and unarchive), flag configs (including toggle),
-evaluation (`POST /v1/evaluate` and `POST /v1/evaluate/batch`), rate limits, and
-idempotency keys.
+Every endpoint in the spec is implemented: health, sandbox, API keys, projects,
+environments, flags (including archive and unarchive), flag configs (including
+toggle), evaluation, webhooks (signed deliveries, retries, test events), and
+audit events, plus rate limits and idempotency keys.
 
-In flight or planned (the spec already describes these, but `main` doesn't
-implement them yet):
+Planned:
 
-- **Webhooks** (with signed deliveries and retries) and **audit events**
-  (`/v1/projects/{project}/events`): next.
+- **Expired sandbox cleanup.** Expired sandboxes are rejected but their rows stay
+  in the database.
 
 ## Further docs
 
@@ -255,4 +269,5 @@ decision that needs more than a paragraph here, and link it below.
 
 - [.claude/docs/README.md](.claude/docs/README.md): what belongs in that folder and how to write it.
 - [.claude/docs/evaluation.md](.claude/docs/evaluation.md): evaluation order, rule matching, and bucketing.
+- [.claude/docs/webhooks-events.md](.claude/docs/webhooks-events.md): audit events, webhook signing, deliveries, and how retries run without cron.
 - [.claude/docs/rate-limits-idempotency.md](.claude/docs/rate-limits-idempotency.md): how requests are counted and how idempotent replays work.
