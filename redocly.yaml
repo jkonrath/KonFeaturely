@@ -1,0 +1,13 @@
+extends:
+  - recommended
+
+apis:
+  konfeaturely:
+    root: openapi/konfeaturely.yaml
+
+rules:
+  # Every request and response example must match its schema.
+  no-invalid-media-type-examples: error
+  no-invalid-parameter-examples: error
+  # The localhost server is for local development on purpose.
+  no-server-example.com: off
