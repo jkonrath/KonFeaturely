@@ -15,6 +15,13 @@
       "when": 1794571439812,
       "tag": "0001_core_resources",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1794584990976,
+      "tag": "0002_rate_limits_idempotency",
+      "breakpoints": true
     }
   ]
 }

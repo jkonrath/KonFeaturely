@@ -5,6 +5,8 @@ import { authenticate } from "./auth";
 import type { AppEnv } from "./env";
 import { ApiError, errorResponse } from "./errors";
 import { newId } from "./ids";
+import { idempotency } from "./idempotency";
+import { rateLimit } from "./rate-limit";
 import { registerApiKeys } from "./routes/api-keys";
 import { registerEnvironments } from "./routes/environments";
 import { registerEvaluate } from "./routes/evaluate";
@@ -55,7 +57,7 @@ export function createApp() {
     await next();
     c.header("X-Request-Id", requestId);
   });
-  app.use("/v1/*", authenticate);
+  app.use("/v1/*", authenticate, rateLimit, idempotency);
 
   registerHealth(app);
   registerSandbox(app);
