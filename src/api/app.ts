@@ -77,7 +77,8 @@ export function createApp() {
     if (err instanceof SyntaxError || (err instanceof HTTPException && err.status === 400)) {
       return errorResponse(c, new ApiError("invalid_request_error", "invalid_json", "The request body is not valid JSON."));
     }
-    console.error(err);
+    // Tag the log line with the request ID so it can be found from an error response.
+    console.error(`[${c.get("requestId")}] ${c.req.method} ${c.req.path} failed:`, err);
     return errorResponse(c, new ApiError("api_error", "internal_error", "Something went wrong on our side."));
   });
 
