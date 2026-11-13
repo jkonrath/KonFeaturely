@@ -1,0 +1,2994 @@
+openapi: 3.1.0
+info:
+  title: KonFeaturely API
+  version: 1.0.0
+  summary: Feature flags for every project and environment.
+  description: |
+    KonFeaturely is a feature-flag service. You create flags in a project, configure
+    them separately for each environment, and evaluate them for a user or any other
+    context.
+
+    The API is REST with JSON over HTTPS. Every path is versioned under `/v1`.
+
+    ## Authentication
+
+    Send an API key as a bearer token:
+
+    ```
+    Authorization: Bearer kf_sk_...
+    ```
+
+    There are two kinds of key:
+
+    | Key | Prefix | Can do |
+    | --- | --- | --- |
+    | Server key | `kf_sk_` | Everything |
+    | Client key | `kf_ck_` | Evaluate flags only (`POST /v1/evaluate` and `POST /v1/evaluate/batch`) |
+
+    Get both keys at once by creating a sandbox with `POST /v1/sandbox`. That request
+    needs no authentication.
+
+    ## Sandboxes
+
+    Each sandbox is a self-contained account that expires 7 days after it's created.
+    When a sandbox expires, its keys stop working and all of its data is deleted.
+
+    ## IDs and keys
+
+    Every resource has a prefixed ID, such as `proj_`, `env_`, or `flag_`. Projects,
+    environments, and flags also have a human-readable `key`. Path parameters for those
+    three resources accept either the ID or the key, so `/v1/projects/demo` and
+    `/v1/projects/proj_2Zx8Qm4TfLk9` address the same project.
+
+    ## Pagination
+
+    List endpoints use cursor-based pagination. Pass `limit` (default 20, max 100) and,
+    to get the next page, the `cursor` from the previous response's `next_cursor`.
+    Every list response has the shape `{ data, has_more, next_cursor }`.
+
+    ## Errors
+
+    Errors use one shape, with a `type` for broad handling and a `code` for specifics:
+
+    ```json
+    {
+      "error": {
+        "type": "validation_error",
+        "code": "unknown_variation",
+        "message": "default_variation \"maybe\" is not a variation of flag \"new-checkout\".",
+        "param": "default_variation",
+        "request_id": "req_7Hc2LpQ9vXa1"
+      }
+    }
+    ```
+
+    A `400` means the request couldn't be parsed or didn't match the schema. A `422`
+    means the request was well formed but its values don't make sense together.
+
+    ## Rate limits
+
+    Each API key can make 60 requests per minute. Every authenticated response
+    includes `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`.
+    When you go over the limit, you get a `429` with a `Retry-After` header.
+
+    ## Idempotency
+
+    Every `POST` accepts an optional `Idempotency-Key` header. If you retry a request
+    with the same key within 24 hours, you get the original response back instead of a
+    second side effect, with an `Idempotent-Replayed: true` header.
+  contact:
+    name: KonFeaturely
+    url: https://github.com/jkonrath/konfeaturely
+  license:
+    name: MIT
+    identifier: MIT
+
+servers:
+  - url: https://konfeaturely.vercel.app
+    description: Production
+  - url: http://localhost:3000
+    description: Local development
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Health
+    description: Check that the API is up.
+  - name: Sandbox
+    description: |
+      A sandbox is your account. Creating one returns a server key, a client key, and a
+      seeded demo project, so you can evaluate a flag right away.
+  - name: API keys
+    description: |
+      Create and revoke keys for the current sandbox. Server keys can do anything.
+      Client keys can only evaluate flags, so they're safe to ship in a browser or
+      mobile app.
+  - name: Projects
+    description: |
+      A project groups flags, environments, and webhooks. A new project starts with
+      three environments: `development`, `staging`, and `production`.
+  - name: Environments
+    description: |
+      An environment, such as `staging` or `production`, has its own configuration for
+      every flag in the project.
+  - name: Flags
+    description: |
+      A flag's definition (its key, type, and variations) is shared by every
+      environment. Whether it's on, and who gets which variation, is set per
+      environment in the flag config.
+  - name: Flag configs
+    description: |
+      The per-environment part of a flag: whether it's on, its targeting rules, its
+      percentage rollout, and its default and off variations.
+  - name: Evaluation
+    description: |
+      Work out which variation of a flag a given context gets. Evaluation runs in this
+      order, and the response's `reason` says which step decided the result:
+
+      1. If the flag doesn't exist or is archived, the result is `FLAG_NOT_FOUND`.
+      2. If the flag is off in the environment, the result is the off variation (`OFF`).
+      3. Rules are checked top to bottom. The first rule that matches decides the result (`RULE_MATCH`).
+      4. If no rule matches and there's a rollout, the context is bucketed into a variation (`ROLLOUT`).
+      5. Otherwise, the result is the default variation (`DEFAULT`).
+  - name: Webhooks
+    description: |
+      Webhook endpoints receive an HTTP `POST` whenever a flag changes. Every delivery
+      is signed so that you can check it came from KonFeaturely.
+  - name: Events
+    description: |
+      The audit log of changes in a project. Every event here is also what webhooks
+      deliver.
+
+paths:
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: Check API health
+      description: Returns `ok` when the API is up. Needs no authentication.
+      tags: [Health]
+      security: []
+      responses:
+        '200':
+          description: The API is up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: ok
+                version: 1.0.0
+
+  /v1/sandbox:
+    post:
+      operationId: createSandbox
+      summary: Create a sandbox
+      description: |
+        Creates a sandbox and returns a server key, a client key, and a demo project
+        with three environments and a handful of flags. Needs no authentication.
+
+        The key secrets appear only in this response. Store them somewhere safe.
+      tags: [Sandbox]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: The sandbox was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxCreated'
+              example:
+                sandbox:
+                  id: sbx_4Kp9RtW2nYc7
+                  created_at: '2026-11-13T09:00:00Z'
+                  expires_at: '2026-11-20T09:00:00Z'
+                server_key:
+                  id: key_8Fh3JmQ1sLx6
+                  name: Default server key
+                  type: server
+                  prefix: kf_sk_3fA9
+                  secret: kf_sk_3fA9bQ7zLm2XpW8cVt4RkN6yHd1sJe5u
+                  created_at: '2026-11-13T09:00:00Z'
+                  revoked_at: null
+                client_key:
+                  id: key_2Wq7NcV5tHp4
+                  name: Default client key
+                  type: client
+                  prefix: kf_ck_8dK2
+                  secret: kf_ck_8dK2mR5vXq9ZtL3wBn7cYp4hFs6gJa1e
+                  created_at: '2026-11-13T09:00:00Z'
+                  revoked_at: null
+                project:
+                  id: proj_2Zx8Qm4TfLk9
+                  key: demo
+                  name: Demo project
+                  created_at: '2026-11-13T09:00:00Z'
+                  updated_at: '2026-11-13T09:00:00Z'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    get:
+      operationId: getSandbox
+      summary: Get the current sandbox
+      description: Returns the sandbox that the API key belongs to, including when it expires.
+      tags: [Sandbox]
+      responses:
+        '200':
+          description: The current sandbox.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sandbox'
+              example:
+                id: sbx_4Kp9RtW2nYc7
+                created_at: '2026-11-13T09:00:00Z'
+                expires_at: '2026-11-20T09:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/api-keys:
+    get:
+      operationId: listApiKeys
+      summary: List API keys
+      description: Lists the sandbox's API keys, newest first. Revoked keys are included. Secrets are never returned.
+      tags: [API keys]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of API keys.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyList'
+              example:
+                data:
+                  - id: key_8Fh3JmQ1sLx6
+                    name: Default server key
+                    type: server
+                    prefix: kf_sk_3fA9
+                    created_at: '2026-11-13T09:00:00Z'
+                    revoked_at: null
+                  - id: key_2Wq7NcV5tHp4
+                    name: Default client key
+                    type: client
+                    prefix: kf_ck_8dK2
+                    created_at: '2026-11-13T09:00:00Z'
+                    revoked_at: null
+                has_more: false
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      operationId: createApiKey
+      summary: Create an API key
+      description: Creates a server or client key. The secret appears only in this response.
+      tags: [API keys]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApiKeyCreate'
+            example:
+              type: client
+              name: Web app
+      responses:
+        '201':
+          description: The key was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyWithSecret'
+              example:
+                id: key_5Rt8PzK3mWq1
+                name: Web app
+                type: client
+                prefix: kf_ck_4nH7
+                secret: kf_ck_4nH7wQ2xTz8LpV5cRm1kYd9bGs3fJe6a
+                created_at: '2026-11-13T09:15:00Z'
+                revoked_at: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/api-keys/{api_key}:
+    parameters:
+      - name: api_key
+        in: path
+        required: true
+        description: The API key's ID.
+        schema:
+          type: string
+          pattern: ^key_
+        example: key_5Rt8PzK3mWq1
+    delete:
+      operationId: revokeApiKey
+      summary: Revoke an API key
+      description: |
+        Revokes a key. Requests made with it fail with `401` from then on. Revoking
+        can't be undone.
+
+        You can't revoke the sandbox's last active server key, because that would
+        lock you out.
+      tags: [API keys]
+      responses:
+        '200':
+          description: The key was revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKey'
+              example:
+                id: key_5Rt8PzK3mWq1
+                name: Web app
+                type: client
+                prefix: kf_ck_4nH7
+                created_at: '2026-11-13T09:15:00Z'
+                revoked_at: '2026-11-13T10:30:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The key is the sandbox's last active server key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  type: conflict_error
+                  code: last_server_key
+                  message: You can't revoke the last active server key. Create another server key first.
+                  param: null
+                  request_id: req_3Tn6WxB8qLm2
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects:
+    get:
+      operationId: listProjects
+      summary: List projects
+      description: Lists the sandbox's projects, newest first.
+      tags: [Projects]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Q'
+        - $ref: '#/components/parameters/UpdatedAfter'
+      responses:
+        '200':
+          description: A page of projects.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectList'
+              example:
+                data:
+                  - id: proj_2Zx8Qm4TfLk9
+                    key: demo
+                    name: Demo project
+                    created_at: '2026-11-13T09:00:00Z'
+                    updated_at: '2026-11-13T09:00:00Z'
+                has_more: false
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      operationId: createProject
+      summary: Create a project
+      description: Creates a project with three environments, `development`, `staging`, and `production`.
+      tags: [Projects]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectCreate'
+            example:
+              key: mobile-app
+              name: Mobile app
+      responses:
+        '201':
+          description: The project was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+              example:
+                id: proj_9Lm4Vb7XcQ2s
+                key: mobile-app
+                name: Mobile app
+                created_at: '2026-11-13T09:20:00Z'
+                updated_at: '2026-11-13T09:20:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+    get:
+      operationId: getProject
+      summary: Get a project
+      tags: [Projects]
+      responses:
+        '200':
+          description: The project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+              example:
+                id: proj_2Zx8Qm4TfLk9
+                key: demo
+                name: Demo project
+                created_at: '2026-11-13T09:00:00Z'
+                updated_at: '2026-11-13T09:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    patch:
+      operationId: updateProject
+      summary: Update a project
+      description: Renames a project. A project's key can't change.
+      tags: [Projects]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectUpdate'
+            example:
+              name: Demo storefront
+      responses:
+        '200':
+          description: The updated project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+              example:
+                id: proj_2Zx8Qm4TfLk9
+                key: demo
+                name: Demo storefront
+                created_at: '2026-11-13T09:00:00Z'
+                updated_at: '2026-11-13T09:25:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: deleteProject
+      summary: Delete a project
+      description: Deletes a project and everything in it, including its environments, flags, webhooks, and events. This can't be undone.
+      tags: [Projects]
+      responses:
+        '204':
+          description: The project was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/environments:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+    get:
+      operationId: listEnvironments
+      summary: List environments
+      description: Lists a project's environments, oldest first.
+      tags: [Environments]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of environments.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentList'
+              example:
+                data:
+                  - id: env_1Dv6Hk3PzRw8
+                    project_id: proj_2Zx8Qm4TfLk9
+                    key: development
+                    name: Development
+                    created_at: '2026-11-13T09:00:00Z'
+                    updated_at: '2026-11-13T09:00:00Z'
+                  - id: env_7Sg2Mn9BqTc4
+                    project_id: proj_2Zx8Qm4TfLk9
+                    key: staging
+                    name: Staging
+                    created_at: '2026-11-13T09:00:00Z'
+                    updated_at: '2026-11-13T09:00:00Z'
+                  - id: env_3Pf5Xy8LkWv1
+                    project_id: proj_2Zx8Qm4TfLk9
+                    key: production
+                    name: Production
+                    created_at: '2026-11-13T09:00:00Z'
+                    updated_at: '2026-11-13T09:00:00Z'
+                has_more: false
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      operationId: createEnvironment
+      summary: Create an environment
+      description: |
+        Creates an environment in a project. Every existing flag gets a config in the new
+        environment, turned off, with its default and off variations set to the flag's
+        defaults.
+      tags: [Environments]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvironmentCreate'
+            example:
+              key: qa
+              name: QA
+      responses:
+        '201':
+          description: The environment was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Environment'
+              example:
+                id: env_6Jr4Tc1VnXz9
+                project_id: proj_2Zx8Qm4TfLk9
+                key: qa
+                name: QA
+                created_at: '2026-11-13T09:30:00Z'
+                updated_at: '2026-11-13T09:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/environments/{environment}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+      - $ref: '#/components/parameters/EnvironmentRef'
+    get:
+      operationId: getEnvironment
+      summary: Get an environment
+      tags: [Environments]
+      responses:
+        '200':
+          description: The environment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Environment'
+              example:
+                id: env_3Pf5Xy8LkWv1
+                project_id: proj_2Zx8Qm4TfLk9
+                key: production
+                name: Production
+                created_at: '2026-11-13T09:00:00Z'
+                updated_at: '2026-11-13T09:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    patch:
+      operationId: updateEnvironment
+      summary: Update an environment
+      description: Renames an environment. An environment's key can't change.
+      tags: [Environments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvironmentUpdate'
+            example:
+              name: Production (US)
+      responses:
+        '200':
+          description: The updated environment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Environment'
+              example:
+                id: env_3Pf5Xy8LkWv1
+                project_id: proj_2Zx8Qm4TfLk9
+                key: production
+                name: Production (US)
+                created_at: '2026-11-13T09:00:00Z'
+                updated_at: '2026-11-13T09:35:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: deleteEnvironment
+      summary: Delete an environment
+      description: |
+        Deletes an environment and every flag config in it. This can't be undone. You
+        can't delete a project's last environment.
+      tags: [Environments]
+      responses:
+        '204':
+          description: The environment was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: This is the project's last environment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  type: conflict_error
+                  code: last_environment
+                  message: A project needs at least one environment.
+                  param: null
+                  request_id: req_9Kd3VbN6wQx5
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/flags:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+    get:
+      operationId: listFlags
+      summary: List flags
+      description: Lists a project's flags, newest first. Archived flags are left out unless you pass `archived=true`.
+      tags: [Flags]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Tag'
+        - $ref: '#/components/parameters/Archived'
+        - $ref: '#/components/parameters/Q'
+        - $ref: '#/components/parameters/UpdatedAfter'
+      responses:
+        '200':
+          description: A page of flags.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlagList'
+              example:
+                data:
+                  - id: flag_5Nw2Ck8RtYp3
+                    project_id: proj_2Zx8Qm4TfLk9
+                    key: new-checkout
+                    name: New checkout
+                    description: The redesigned one-page checkout.
+                    type: boolean
+                    variations:
+                      - key: 'on'
+                        name: 'On'
+                        value: true
+                      - key: 'off'
+                        name: 'Off'
+                        value: false
+                    tags: [checkout, web]
+                    archived: false
+                    archived_at: null
+                    created_at: '2026-11-13T09:00:00Z'
+                    updated_at: '2026-11-13T09:00:00Z'
+                has_more: true
+                next_cursor: Y3VyXzE3MzE0ODg0MDA
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      operationId: createFlag
+      summary: Create a flag
+      description: |
+        Creates a flag and a config for it in every environment. Each config starts off,
+        with the first variation as its default and the last variation as its off
+        variation.
+
+        Boolean flags get `on` (`true`) and `off` (`false`) variations if you don't send
+        any. Other types need at least two variations.
+      tags: [Flags]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlagCreate'
+            examples:
+              boolean:
+                summary: Boolean flag
+                value:
+                  key: dark-mode
+                  name: Dark mode
+                  type: boolean
+                  tags: [ui]
+              string:
+                summary: String flag with variations
+                value:
+                  key: banner-text
+                  name: Banner text
+                  type: string
+                  variations:
+                    - key: holiday
+                      value: Free shipping through December 31
+                    - key: default
+                      value: Welcome back
+                  tags: [marketing]
+      responses:
+        '201':
+          description: The flag was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Flag'
+              example:
+                id: flag_8Qe4Lt6WmZk1
+                project_id: proj_2Zx8Qm4TfLk9
+                key: dark-mode
+                name: Dark mode
+                description: null
+                type: boolean
+                variations:
+                  - key: 'on'
+                    name: 'On'
+                    value: true
+                  - key: 'off'
+                    name: 'Off'
+                    value: false
+                tags: [ui]
+                archived: false
+                archived_at: null
+                created_at: '2026-11-13T09:40:00Z'
+                updated_at: '2026-11-13T09:40:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/flags/{flag}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+      - $ref: '#/components/parameters/FlagRef'
+    get:
+      operationId: getFlag
+      summary: Get a flag
+      tags: [Flags]
+      responses:
+        '200':
+          description: The flag.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Flag'
+              example:
+                id: flag_5Nw2Ck8RtYp3
+                project_id: proj_2Zx8Qm4TfLk9
+                key: new-checkout
+                name: New checkout
+                description: The redesigned one-page checkout.
+                type: boolean
+                variations:
+                  - key: 'on'
+                    name: 'On'
+                    value: true
+                  - key: 'off'
+                    name: 'Off'
+                    value: false
+                tags: [checkout, web]
+                archived: false
+                archived_at: null
+                created_at: '2026-11-13T09:00:00Z'
+                updated_at: '2026-11-13T09:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    patch:
+      operationId: updateFlag
+      summary: Update a flag
+      description: |
+        Changes a flag's name, description, tags, or variations. A flag's key and type
+        can't change.
+
+        Sending `variations` replaces the whole list. You can't remove a variation that
+        any environment's config still uses.
+      tags: [Flags]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlagUpdate'
+            example:
+              description: The redesigned one-page checkout, launching in Q1.
+              tags: [checkout, web, q1-launch]
+      responses:
+        '200':
+          description: The updated flag.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Flag'
+              example:
+                id: flag_5Nw2Ck8RtYp3
+                project_id: proj_2Zx8Qm4TfLk9
+                key: new-checkout
+                name: New checkout
+                description: The redesigned one-page checkout, launching in Q1.
+                type: boolean
+                variations:
+                  - key: 'on'
+                    name: 'On'
+                    value: true
+                  - key: 'off'
+                    name: 'Off'
+                    value: false
+                tags: [checkout, web, q1-launch]
+                archived: false
+                archived_at: null
+                created_at: '2026-11-13T09:00:00Z'
+                updated_at: '2026-11-13T09:45:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: A variation you tried to remove is still used by a flag config.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  type: conflict_error
+                  code: variation_in_use
+                  message: Variation "holiday" is the default variation in production.
+                  param: variations
+                  request_id: req_5Gm8RcT2xWp7
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/flags/{flag}/archive:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+      - $ref: '#/components/parameters/FlagRef'
+    post:
+      operationId: archiveFlag
+      summary: Archive a flag
+      description: |
+        Archives a flag. Archived flags keep their configs but evaluate as
+        `FLAG_NOT_FOUND`, and they're hidden from lists unless you ask for them.
+        Archiving an archived flag does nothing.
+      tags: [Flags]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The archived flag.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Flag'
+              example:
+                id: flag_5Nw2Ck8RtYp3
+                project_id: proj_2Zx8Qm4TfLk9
+                key: new-checkout
+                name: New checkout
+                description: The redesigned one-page checkout.
+                type: boolean
+                variations:
+                  - key: 'on'
+                    name: 'On'
+                    value: true
+                  - key: 'off'
+                    name: 'Off'
+                    value: false
+                tags: [checkout, web]
+                archived: true
+                archived_at: '2026-11-13T10:00:00Z'
+                created_at: '2026-11-13T09:00:00Z'
+                updated_at: '2026-11-13T10:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/flags/{flag}/unarchive:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+      - $ref: '#/components/parameters/FlagRef'
+    post:
+      operationId: unarchiveFlag
+      summary: Unarchive a flag
+      description: Restores an archived flag with its configs as they were. Unarchiving a flag that isn't archived does nothing.
+      tags: [Flags]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The restored flag.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Flag'
+              example:
+                id: flag_5Nw2Ck8RtYp3
+                project_id: proj_2Zx8Qm4TfLk9
+                key: new-checkout
+                name: New checkout
+                description: The redesigned one-page checkout.
+                type: boolean
+                variations:
+                  - key: 'on'
+                    name: 'On'
+                    value: true
+                  - key: 'off'
+                    name: 'Off'
+                    value: false
+                tags: [checkout, web]
+                archived: false
+                archived_at: null
+                created_at: '2026-11-13T09:00:00Z'
+                updated_at: '2026-11-13T10:05:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/flags/{flag}/environments/{environment}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+      - $ref: '#/components/parameters/FlagRef'
+      - $ref: '#/components/parameters/EnvironmentRef'
+    get:
+      operationId: getFlagConfig
+      summary: Get a flag config
+      description: Returns a flag's configuration in one environment.
+      tags: [Flag configs]
+      responses:
+        '200':
+          description: The flag config.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlagConfig'
+              example:
+                flag_id: flag_5Nw2Ck8RtYp3
+                environment_id: env_3Pf5Xy8LkWv1
+                enabled: true
+                default_variation: 'off'
+                off_variation: 'off'
+                rules:
+                  - id: rule_4Hx9Bn2KqVt6
+                    description: Internal staff
+                    attribute: email
+                    operator: ends_with
+                    values: ['@konfeaturely.dev']
+                    variation: 'on'
+                    rollout: null
+                rollout:
+                  bucket_by: key
+                  weights:
+                    - variation: 'on'
+                      weight: 10
+                    - variation: 'off'
+                      weight: 90
+                updated_at: '2026-11-13T09:50:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    put:
+      operationId: replaceFlagConfig
+      summary: Replace a flag config
+      description: |
+        Replaces a flag's configuration in one environment. Send the whole config:
+        anything you leave out is reset (`rules` to an empty list, `rollout` to `null`).
+
+        Rules without an `id` get a new one. Every variation you name must be one of the
+        flag's variation keys, and a rollout's weights must add up to 100.
+      tags: [Flag configs]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlagConfigReplace'
+            example:
+              enabled: true
+              default_variation: 'off'
+              off_variation: 'off'
+              rules:
+                - description: Internal staff
+                  attribute: email
+                  operator: ends_with
+                  values: ['@konfeaturely.dev']
+                  variation: 'on'
+              rollout:
+                bucket_by: key
+                weights:
+                  - variation: 'on'
+                    weight: 10
+                  - variation: 'off'
+                    weight: 90
+      responses:
+        '200':
+          description: The new flag config.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlagConfig'
+              example:
+                flag_id: flag_5Nw2Ck8RtYp3
+                environment_id: env_3Pf5Xy8LkWv1
+                enabled: true
+                default_variation: 'off'
+                off_variation: 'off'
+                rules:
+                  - id: rule_4Hx9Bn2KqVt6
+                    description: Internal staff
+                    attribute: email
+                    operator: ends_with
+                    values: ['@konfeaturely.dev']
+                    variation: 'on'
+                    rollout: null
+                rollout:
+                  bucket_by: key
+                  weights:
+                    - variation: 'on'
+                      weight: 10
+                    - variation: 'off'
+                      weight: 90
+                updated_at: '2026-11-13T09:50:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/flags/{flag}/environments/{environment}/toggle:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+      - $ref: '#/components/parameters/FlagRef'
+      - $ref: '#/components/parameters/EnvironmentRef'
+    post:
+      operationId: toggleFlagConfig
+      summary: Turn a flag on or off
+      description: |
+        Turns a flag on or off in one environment without touching its rules or rollout.
+        Send `enabled` to set the state explicitly. Leave the body out to flip the
+        current state.
+
+        This is the kill switch: turning a flag off makes every evaluation return the off
+        variation right away.
+      tags: [Flag configs]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlagToggle'
+            example:
+              enabled: false
+      responses:
+        '200':
+          description: The updated flag config.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlagConfig'
+              example:
+                flag_id: flag_5Nw2Ck8RtYp3
+                environment_id: env_3Pf5Xy8LkWv1
+                enabled: false
+                default_variation: 'off'
+                off_variation: 'off'
+                rules:
+                  - id: rule_4Hx9Bn2KqVt6
+                    description: Internal staff
+                    attribute: email
+                    operator: ends_with
+                    values: ['@konfeaturely.dev']
+                    variation: 'on'
+                    rollout: null
+                rollout:
+                  bucket_by: key
+                  weights:
+                    - variation: 'on'
+                      weight: 10
+                    - variation: 'off'
+                      weight: 90
+                updated_at: '2026-11-13T10:10:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/evaluate:
+    post:
+      operationId: evaluateFlag
+      summary: Evaluate a flag
+      description: |
+        Works out which variation of one flag a context gets in an environment. Accepts
+        server and client keys.
+
+        A flag that doesn't exist or is archived doesn't cause an error. You get a `200`
+        with `reason: FLAG_NOT_FOUND` and your `default_value`, so your app can keep
+        going.
+      tags: [Evaluation]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluateRequest'
+            example:
+              project: demo
+              environment: production
+              flag: new-checkout
+              context:
+                key: user-1234
+                attributes:
+                  email: ada@example.com
+                  country: GB
+                  plan: pro
+              default_value: false
+      responses:
+        '200':
+          description: The evaluation result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationResult'
+              examples:
+                ruleMatch:
+                  summary: A rule matched
+                  value:
+                    flag: new-checkout
+                    value: true
+                    variation: 'on'
+                    reason: RULE_MATCH
+                    rule_id: rule_4Hx9Bn2KqVt6
+                rollout:
+                  summary: The context was bucketed by the rollout
+                  value:
+                    flag: new-checkout
+                    value: false
+                    variation: 'off'
+                    reason: ROLLOUT
+                    rule_id: null
+                notFound:
+                  summary: The flag doesn't exist
+                  value:
+                    flag: new-chekout
+                    value: false
+                    variation: null
+                    reason: FLAG_NOT_FOUND
+                    rule_id: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/evaluate/batch:
+    post:
+      operationId: evaluateFlags
+      summary: Evaluate all flags
+      description: |
+        Evaluates every active flag in a project for one context. This is the call a
+        client app makes once at startup. Accepts server and client keys.
+
+        Pass `flags` to evaluate only some flags. Unknown keys in that list come back with
+        `reason: FLAG_NOT_FOUND`.
+      tags: [Evaluation]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluateBatchRequest'
+            example:
+              project: demo
+              environment: production
+              context:
+                key: user-1234
+                attributes:
+                  email: ada@example.com
+                  country: GB
+                  plan: pro
+      responses:
+        '200':
+          description: One result per flag.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluateBatchResponse'
+              example:
+                data:
+                  - flag: new-checkout
+                    value: true
+                    variation: 'on'
+                    reason: RULE_MATCH
+                    rule_id: rule_4Hx9Bn2KqVt6
+                  - flag: dark-mode
+                    value: false
+                    variation: 'off'
+                    reason: OFF
+                    rule_id: null
+                  - flag: banner-text
+                    value: Welcome back
+                    variation: default
+                    reason: DEFAULT
+                    rule_id: null
+                  - flag: max-upload-mb
+                    value: 50
+                    variation: large
+                    reason: ROLLOUT
+                    rule_id: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/webhooks:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+    get:
+      operationId: listWebhooks
+      summary: List webhook endpoints
+      tags: [Webhooks]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of webhook endpoints.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookList'
+              example:
+                data:
+                  - id: whk_3Bv7Ns1QpXm8
+                    project_id: proj_2Zx8Qm4TfLk9
+                    url: https://example.com/hooks/konfeaturely
+                    description: Post flag changes to Slack
+                    events: [flag.updated, flag.config.updated]
+                    secret: whsec_Xr4pT8mZ2kQ6vN9bLc3wH7yD
+                    enabled: true
+                    created_at: '2026-11-13T10:15:00Z'
+                    updated_at: '2026-11-13T10:15:00Z'
+                has_more: false
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      operationId: createWebhook
+      summary: Create a webhook endpoint
+      description: |
+        Registers a URL to receive events. The response includes a `secret` for checking
+        signatures. See the `flagEvent` webhook for the payload and signature format.
+      tags: [Webhooks]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookCreate'
+            example:
+              url: https://example.com/hooks/konfeaturely
+              description: Post flag changes to Slack
+              events: [flag.updated, flag.config.updated]
+      responses:
+        '201':
+          description: The webhook endpoint was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Webhook'
+              example:
+                id: whk_3Bv7Ns1QpXm8
+                project_id: proj_2Zx8Qm4TfLk9
+                url: https://example.com/hooks/konfeaturely
+                description: Post flag changes to Slack
+                events: [flag.updated, flag.config.updated]
+                secret: whsec_Xr4pT8mZ2kQ6vN9bLc3wH7yD
+                enabled: true
+                created_at: '2026-11-13T10:15:00Z'
+                updated_at: '2026-11-13T10:15:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/webhooks/{webhook}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+      - $ref: '#/components/parameters/WebhookRef'
+    get:
+      operationId: getWebhook
+      summary: Get a webhook endpoint
+      tags: [Webhooks]
+      responses:
+        '200':
+          description: The webhook endpoint.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Webhook'
+              example:
+                id: whk_3Bv7Ns1QpXm8
+                project_id: proj_2Zx8Qm4TfLk9
+                url: https://example.com/hooks/konfeaturely
+                description: Post flag changes to Slack
+                events: [flag.updated, flag.config.updated]
+                secret: whsec_Xr4pT8mZ2kQ6vN9bLc3wH7yD
+                enabled: true
+                created_at: '2026-11-13T10:15:00Z'
+                updated_at: '2026-11-13T10:15:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    patch:
+      operationId: updateWebhook
+      summary: Update a webhook endpoint
+      description: Changes a webhook endpoint's URL, description, events, or whether it's enabled. Disabled endpoints receive nothing.
+      tags: [Webhooks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookUpdate'
+            example:
+              enabled: false
+      responses:
+        '200':
+          description: The updated webhook endpoint.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Webhook'
+              example:
+                id: whk_3Bv7Ns1QpXm8
+                project_id: proj_2Zx8Qm4TfLk9
+                url: https://example.com/hooks/konfeaturely
+                description: Post flag changes to Slack
+                events: [flag.updated, flag.config.updated]
+                secret: whsec_Xr4pT8mZ2kQ6vN9bLc3wH7yD
+                enabled: false
+                created_at: '2026-11-13T10:15:00Z'
+                updated_at: '2026-11-13T10:20:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: deleteWebhook
+      summary: Delete a webhook endpoint
+      description: Deletes a webhook endpoint and its delivery history. This can't be undone.
+      tags: [Webhooks]
+      responses:
+        '204':
+          description: The webhook endpoint was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/webhooks/{webhook}/test:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+      - $ref: '#/components/parameters/WebhookRef'
+    post:
+      operationId: testWebhook
+      summary: Send a test event
+      description: |
+        Sends a `webhook.test` event to the endpoint, even if it's disabled or doesn't
+        subscribe to that event. Use it to check your signature verification. The
+        delivery runs in the background, so poll the deliveries list for the result.
+      tags: [Webhooks]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The test delivery was queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDelivery'
+              example:
+                id: whd_6Ym2Rk9TcNv4
+                webhook_id: whk_3Bv7Ns1QpXm8
+                event_id: evt_1Lq8Zp5WxBn3
+                event_type: webhook.test
+                status: pending
+                attempts: 0
+                response_code: null
+                created_at: '2026-11-13T10:25:00Z'
+                last_attempt_at: null
+                next_attempt_at: '2026-11-13T10:25:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/webhooks/{webhook}/deliveries:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+      - $ref: '#/components/parameters/WebhookRef'
+    get:
+      operationId: listWebhookDeliveries
+      summary: List deliveries
+      description: Lists a webhook endpoint's deliveries, newest first.
+      tags: [Webhooks]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: status
+          in: query
+          required: false
+          description: Only return deliveries with this status.
+          schema:
+            $ref: '#/components/schemas/DeliveryStatus'
+          example: failed
+      responses:
+        '200':
+          description: A page of deliveries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDeliveryList'
+              example:
+                data:
+                  - id: whd_9Tc3Hw7KmPz2
+                    webhook_id: whk_3Bv7Ns1QpXm8
+                    event_id: evt_4Nz7Kc2VbQm9
+                    event_type: flag.config.updated
+                    status: failed
+                    attempts: 5
+                    response_code: 500
+                    created_at: '2026-11-13T10:30:00Z'
+                    last_attempt_at: '2026-11-13T12:31:00Z'
+                    next_attempt_at: null
+                  - id: whd_6Ym2Rk9TcNv4
+                    webhook_id: whk_3Bv7Ns1QpXm8
+                    event_id: evt_1Lq8Zp5WxBn3
+                    event_type: webhook.test
+                    status: succeeded
+                    attempts: 1
+                    response_code: 200
+                    created_at: '2026-11-13T10:25:00Z'
+                    last_attempt_at: '2026-11-13T10:25:01Z'
+                    next_attempt_at: null
+                has_more: false
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/webhooks/{webhook}/deliveries/{delivery}/retry:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+      - $ref: '#/components/parameters/WebhookRef'
+      - name: delivery
+        in: path
+        required: true
+        description: The delivery's ID.
+        schema:
+          type: string
+          pattern: ^whd_
+        example: whd_9Tc3Hw7KmPz2
+    post:
+      operationId: retryWebhookDelivery
+      summary: Retry a delivery
+      description: |
+        Queues another attempt for a delivery right away, whatever its status. The
+        attempt counter keeps counting from where it was.
+      tags: [Webhooks]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The retry was queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDelivery'
+              example:
+                id: whd_9Tc3Hw7KmPz2
+                webhook_id: whk_3Bv7Ns1QpXm8
+                event_id: evt_4Nz7Kc2VbQm9
+                event_type: flag.config.updated
+                status: pending
+                attempts: 5
+                response_code: 500
+                created_at: '2026-11-13T10:30:00Z'
+                last_attempt_at: '2026-11-13T12:31:00Z'
+                next_attempt_at: '2026-11-13T13:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/events:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+    get:
+      operationId: listEvents
+      summary: List events
+      description: Lists the project's audit events, newest first.
+      tags: [Events]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: type
+          in: query
+          required: false
+          description: Only return events of this type.
+          schema:
+            $ref: '#/components/schemas/EventType'
+          example: flag.config.updated
+        - name: flag
+          in: query
+          required: false
+          description: Only return events about this flag, by ID or key.
+          schema:
+            type: string
+          example: new-checkout
+        - name: created_after
+          in: query
+          required: false
+          description: Only return events created after this time.
+          schema:
+            type: string
+            format: date-time
+          example: '2026-11-13T00:00:00Z'
+      responses:
+        '200':
+          description: A page of events.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventList'
+              example:
+                data:
+                  - id: evt_4Nz7Kc2VbQm9
+                    type: flag.config.updated
+                    project_id: proj_2Zx8Qm4TfLk9
+                    flag_id: flag_5Nw2Ck8RtYp3
+                    environment_id: env_3Pf5Xy8LkWv1
+                    actor_key_id: key_8Fh3JmQ1sLx6
+                    diff:
+                      before:
+                        enabled: true
+                      after:
+                        enabled: false
+                    created_at: '2026-11-13T10:30:00Z'
+                has_more: false
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+webhooks:
+  flagEvent:
+    post:
+      operationId: receiveFlagEvent
+      summary: Flag event
+      description: |
+        KonFeaturely sends a `POST` like this to your endpoint for every event it
+        subscribes to. Respond with any `2xx` status within 10 seconds to acknowledge it.
+
+        Any other response, or a timeout, is retried up to 5 attempts in all, after
+        1 minute, 5 minutes, 30 minutes, and 2 hours. After the last attempt fails, the
+        delivery is marked `failed`, and you can retry it by hand.
+
+        ### Verifying the signature
+
+        Every request has an `X-KonFeaturely-Signature` header like
+        `t=1731488400,v1=5257a869...`. To verify it:
+
+        1. Split the header on `,` to get the timestamp `t` and the signature `v1`.
+        2. Build the signed string: `{t}.{raw request body}`.
+        3. Compute an HMAC-SHA256 of that string with your endpoint's `secret`, and hex-encode it.
+        4. Compare it to `v1` with a constant-time comparison.
+        5. Reject the request if `t` is more than 5 minutes old.
+      tags: [Webhooks]
+      security: []
+      parameters:
+        - name: X-KonFeaturely-Signature
+          in: header
+          required: true
+          description: The timestamp and HMAC-SHA256 signature of the request.
+          schema:
+            type: string
+          example: t=1731488400,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd
+        - name: X-KonFeaturely-Delivery
+          in: header
+          required: true
+          description: The delivery's ID. It stays the same across retries, so you can use it to drop duplicates.
+          schema:
+            type: string
+          example: whd_9Tc3Hw7KmPz2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Event'
+            example:
+              id: evt_4Nz7Kc2VbQm9
+              type: flag.config.updated
+              project_id: proj_2Zx8Qm4TfLk9
+              flag_id: flag_5Nw2Ck8RtYp3
+              environment_id: env_3Pf5Xy8LkWv1
+              actor_key_id: key_8Fh3JmQ1sLx6
+              diff:
+                before:
+                  enabled: true
+                after:
+                  enabled: false
+              created_at: '2026-11-13T10:30:00Z'
+      responses:
+        '200':
+          description: Return any `2xx` status to acknowledge the event.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        A server key (`kf_sk_...`) or a client key (`kf_ck_...`). Client keys can only
+        call the evaluation endpoints.
+
+  parameters:
+    ProjectRef:
+      name: project
+      in: path
+      required: true
+      description: The project's ID or key.
+      schema:
+        type: string
+      example: demo
+    EnvironmentRef:
+      name: environment
+      in: path
+      required: true
+      description: The environment's ID or key.
+      schema:
+        type: string
+      example: production
+    FlagRef:
+      name: flag
+      in: path
+      required: true
+      description: The flag's ID or key.
+      schema:
+        type: string
+      example: new-checkout
+    WebhookRef:
+      name: webhook
+      in: path
+      required: true
+      description: The webhook endpoint's ID.
+      schema:
+        type: string
+        pattern: ^whk_
+      example: whk_3Bv7Ns1QpXm8
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: How many items to return.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      example: 20
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: The `next_cursor` from the previous page. Leave it out to get the first page.
+      schema:
+        type: string
+      example: Y3VyXzE3MzE0ODg0MDA
+    Tag:
+      name: tag
+      in: query
+      required: false
+      description: Only return flags with this tag.
+      schema:
+        type: string
+      example: checkout
+    Archived:
+      name: archived
+      in: query
+      required: false
+      description: Return archived flags (`true`) or active flags (`false`).
+      schema:
+        type: boolean
+        default: false
+      example: false
+    Q:
+      name: q
+      in: query
+      required: false
+      description: Only return items whose key or name contains this text. Case-insensitive.
+      schema:
+        type: string
+      example: checkout
+    UpdatedAfter:
+      name: updated_after
+      in: query
+      required: false
+      description: Only return items updated after this time.
+      schema:
+        type: string
+        format: date-time
+      example: '2026-11-13T00:00:00Z'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        A unique value, such as a UUID, that makes the request safe to retry. Retrying
+        with the same key within 24 hours returns the original response.
+      schema:
+        type: string
+        maxLength: 255
+      example: 6f1c2a4e-8b3d-4c9a-9e7f-2d5b8a1c3e40
+
+  headers:
+    RateLimitLimit:
+      description: How many requests the key can make per minute.
+      schema:
+        type: integer
+      example: 60
+    RateLimitRemaining:
+      description: How many requests the key has left in the current window.
+      schema:
+        type: integer
+      example: 0
+    RateLimitReset:
+      description: When the current window resets, as a Unix timestamp in seconds.
+      schema:
+        type: integer
+      example: 1731488460
+    RetryAfter:
+      description: How many seconds to wait before retrying.
+      schema:
+        type: integer
+      example: 42
+
+  responses:
+    BadRequest:
+      description: The request couldn't be parsed or didn't match the schema.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: invalid_request_error
+              code: invalid_parameter
+              message: limit must be between 1 and 100.
+              param: limit
+              request_id: req_8Wq2Xn5LcVb7
+    Unauthorized:
+      description: The API key is missing, invalid, or revoked, or its sandbox has expired.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: authentication_error
+              code: invalid_api_key
+              message: The API key is not valid. Check that you copied the whole key.
+              param: null
+              request_id: req_2Kv9Pm4TzQx6
+    Forbidden:
+      description: The API key isn't allowed to do this. Client keys can only evaluate flags.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: permission_error
+              code: client_key_not_allowed
+              message: Client keys can only evaluate flags. Use a server key for this request.
+              param: null
+              request_id: req_6Hn3Bc8WqLz1
+    NotFound:
+      description: The resource doesn't exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: not_found_error
+              code: resource_not_found
+              message: No project with ID or key "demoo".
+              param: project
+              request_id: req_4Tz7Lq1VmXc9
+    Conflict:
+      description: The request conflicts with the current state, for example a key that's already taken.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: conflict_error
+              code: key_already_exists
+              message: A flag with key "dark-mode" already exists in this project.
+              param: key
+              request_id: req_9Pc4Wm7KxNb2
+    UnprocessableEntity:
+      description: The request was well formed, but its values don't make sense together.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: validation_error
+              code: invalid_rollout_weights
+              message: Rollout weights add up to 90. They must add up to 100.
+              param: rollout.weights
+              request_id: req_1Mx6Rv3HtQp8
+    TooManyRequests:
+      description: The API key has made too many requests. Wait for the number of seconds in `Retry-After`.
+      headers:
+        X-RateLimit-Limit:
+          $ref: '#/components/headers/RateLimitLimit'
+        X-RateLimit-Remaining:
+          $ref: '#/components/headers/RateLimitRemaining'
+        X-RateLimit-Reset:
+          $ref: '#/components/headers/RateLimitReset'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: rate_limit_error
+              code: rate_limit_exceeded
+              message: Too many requests. Try again in 42 seconds.
+              param: null
+              request_id: req_7Nb2Kz5QwTc3
+
+  schemas:
+    Timestamp:
+      type: string
+      format: date-time
+      description: An ISO 8601 timestamp in UTC.
+      examples: ['2026-11-13T09:00:00Z']
+
+    ResourceKey:
+      type: string
+      description: A human-readable identifier, unique within its parent. Lowercase letters, digits, and hyphens, starting with a letter.
+      pattern: ^[a-z][a-z0-9-]{0,63}$
+      examples: [new-checkout]
+
+    Health:
+      type: object
+      required: [status, version]
+      properties:
+        status:
+          type: string
+          const: ok
+        version:
+          type: string
+          description: The API version.
+
+    Sandbox:
+      type: object
+      required: [id, created_at, expires_at]
+      properties:
+        id:
+          type: string
+          pattern: ^sbx_
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the sandbox and everything in it will be deleted.
+
+    SandboxCreated:
+      type: object
+      required: [sandbox, server_key, client_key, project]
+      properties:
+        sandbox:
+          $ref: '#/components/schemas/Sandbox'
+        server_key:
+          $ref: '#/components/schemas/ApiKeyWithSecret'
+        client_key:
+          $ref: '#/components/schemas/ApiKeyWithSecret'
+        project:
+          $ref: '#/components/schemas/Project'
+          description: The seeded demo project.
+
+    ApiKeyType:
+      type: string
+      enum: [server, client]
+      description: |
+        `server` keys can do anything. `client` keys can only evaluate flags.
+
+    ApiKey:
+      type: object
+      required: [id, name, type, prefix, created_at, revoked_at]
+      properties:
+        id:
+          type: string
+          pattern: ^key_
+        name:
+          type: [string, 'null']
+          description: A label to help you tell keys apart.
+        type:
+          $ref: '#/components/schemas/ApiKeyType'
+        prefix:
+          type: string
+          description: The first characters of the secret, so you can recognize the key.
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        revoked_at:
+          description: When the key was revoked, or `null` if it's active.
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+
+    ApiKeyWithSecret:
+      allOf:
+        - $ref: '#/components/schemas/ApiKey'
+        - type: object
+          required: [secret]
+          properties:
+            secret:
+              type: string
+              description: The full key. It's shown only once.
+
+    ApiKeyCreate:
+      type: object
+      required: [type]
+      additionalProperties: false
+      properties:
+        type:
+          $ref: '#/components/schemas/ApiKeyType'
+        name:
+          type: string
+          maxLength: 100
+
+    ApiKeyList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/ApiKey'
+
+    Project:
+      type: object
+      required: [id, key, name, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          pattern: ^proj_
+        key:
+          $ref: '#/components/schemas/ResourceKey'
+        name:
+          type: string
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    ProjectCreate:
+      type: object
+      required: [key, name]
+      additionalProperties: false
+      properties:
+        key:
+          $ref: '#/components/schemas/ResourceKey'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+
+    ProjectUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+
+    ProjectList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Project'
+
+    Environment:
+      type: object
+      required: [id, project_id, key, name, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          pattern: ^env_
+        project_id:
+          type: string
+          pattern: ^proj_
+        key:
+          $ref: '#/components/schemas/ResourceKey'
+        name:
+          type: string
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    EnvironmentCreate:
+      type: object
+      required: [key, name]
+      additionalProperties: false
+      properties:
+        key:
+          $ref: '#/components/schemas/ResourceKey'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+
+    EnvironmentUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+
+    EnvironmentList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Environment'
+
+    FlagType:
+      type: string
+      enum: [boolean, string, number, json]
+      description: The type of every variation's value.
+
+    FlagValue:
+      description: A variation's value. Its type matches the flag's `type`.
+      oneOf:
+        - type: boolean
+        - type: string
+        - type: number
+        - type: object
+          additionalProperties: true
+        - type: array
+          items: {}
+
+    Variation:
+      type: object
+      required: [key, value]
+      properties:
+        key:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9_-]{0,63}$
+          description: How rules, rollouts, and configs refer to this variation. Unique within the flag.
+        name:
+          type: [string, 'null']
+          description: A display name.
+        value:
+          $ref: '#/components/schemas/FlagValue'
+
+    Flag:
+      type: object
+      required: [id, project_id, key, name, description, type, variations, tags, archived, archived_at, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          pattern: ^flag_
+        project_id:
+          type: string
+          pattern: ^proj_
+        key:
+          $ref: '#/components/schemas/ResourceKey'
+        name:
+          type: string
+        description:
+          type: [string, 'null']
+        type:
+          $ref: '#/components/schemas/FlagType'
+        variations:
+          type: array
+          minItems: 2
+          items:
+            $ref: '#/components/schemas/Variation'
+        tags:
+          type: array
+          items:
+            type: string
+        archived:
+          type: boolean
+        archived_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    FlagCreate:
+      type: object
+      required: [key, name, type]
+      additionalProperties: false
+      properties:
+        key:
+          $ref: '#/components/schemas/ResourceKey'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
+        type:
+          $ref: '#/components/schemas/FlagType'
+        variations:
+          type: array
+          minItems: 2
+          maxItems: 20
+          description: Required unless `type` is `boolean`.
+          items:
+            $ref: '#/components/schemas/Variation'
+        tags:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 50
+
+    FlagUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: [string, 'null']
+          maxLength: 1000
+        variations:
+          type: array
+          minItems: 2
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/Variation'
+        tags:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 50
+
+    FlagList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Flag'
+
+    RuleOperator:
+      type: string
+      enum: [in, not_in, contains, starts_with, ends_with, lt, lte, gt, gte]
+      description: |
+        How the context attribute is compared with `values`. The rule matches if the
+        comparison is true for any of the values (for `not_in`, if the attribute equals
+        none of them).
+
+        - `in`, `not_in`: exact match
+        - `contains`, `starts_with`, `ends_with`: string comparison
+        - `lt`, `lte`, `gt`, `gte`: number comparison
+
+        If the context doesn't have the attribute, the rule doesn't match.
+
+    Rollout:
+      type: object
+      required: [weights]
+      properties:
+        bucket_by:
+          type: string
+          default: key
+          description: |
+            The context attribute to bucket by. The default, `key`, uses the context's
+            `key`. The same value always lands in the same bucket for a given flag.
+        weights:
+          type: array
+          minItems: 1
+          description: The share of contexts each variation gets. Weights must add up to 100.
+          items:
+            type: object
+            required: [variation, weight]
+            properties:
+              variation:
+                type: string
+                description: A variation key.
+              weight:
+                type: integer
+                minimum: 0
+                maximum: 100
+                description: The percentage of contexts that get this variation.
+
+    RuleInput:
+      type: object
+      required: [attribute, operator, values]
+      description: Exactly one of `variation` or `rollout` must be set.
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          pattern: ^rule_
+          description: Keep a rule's ID when you replace a config so that events and evaluation results refer to the same rule.
+        description:
+          type: [string, 'null']
+          maxLength: 200
+        attribute:
+          type: string
+          description: The context attribute to check. Use `key` to match the context key.
+        operator:
+          $ref: '#/components/schemas/RuleOperator'
+        values:
+          type: array
+          minItems: 1
+          items:
+            type: [string, number, boolean]
+        variation:
+          type: [string, 'null']
+          description: The variation key to serve when the rule matches.
+        rollout:
+          description: A rollout to use when the rule matches, instead of a single variation.
+          oneOf:
+            - $ref: '#/components/schemas/Rollout'
+            - type: 'null'
+
+    Rule:
+      type: object
+      required: [id, description, attribute, operator, values, variation, rollout]
+      properties:
+        id:
+          type: string
+          pattern: ^rule_
+        description:
+          type: [string, 'null']
+        attribute:
+          type: string
+        operator:
+          $ref: '#/components/schemas/RuleOperator'
+        values:
+          type: array
+          items:
+            type: [string, number, boolean]
+        variation:
+          type: [string, 'null']
+        rollout:
+          oneOf:
+            - $ref: '#/components/schemas/Rollout'
+            - type: 'null'
+
+    FlagConfig:
+      type: object
+      required: [flag_id, environment_id, enabled, default_variation, off_variation, rules, rollout, updated_at]
+      properties:
+        flag_id:
+          type: string
+          pattern: ^flag_
+        environment_id:
+          type: string
+          pattern: ^env_
+        enabled:
+          type: boolean
+          description: Whether the flag is on in this environment. When it's off, everyone gets `off_variation`.
+        default_variation:
+          type: string
+          description: The variation served when the flag is on and no rule or rollout applies.
+        off_variation:
+          type: string
+          description: The variation served when the flag is off.
+        rules:
+          type: array
+          description: Targeting rules, checked top to bottom. The first match wins.
+          items:
+            $ref: '#/components/schemas/Rule'
+        rollout:
+          description: A percentage rollout for contexts that no rule matches. If it's `null`, they get `default_variation`.
+          oneOf:
+            - $ref: '#/components/schemas/Rollout'
+            - type: 'null'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    FlagConfigReplace:
+      type: object
+      required: [enabled, default_variation, off_variation]
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        default_variation:
+          type: string
+        off_variation:
+          type: string
+        rules:
+          type: array
+          maxItems: 50
+          default: []
+          items:
+            $ref: '#/components/schemas/RuleInput'
+        rollout:
+          oneOf:
+            - $ref: '#/components/schemas/Rollout'
+            - type: 'null'
+
+    FlagToggle:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+          description: The state to set. Leave it out to flip the current state.
+
+    Context:
+      type: object
+      required: [key]
+      description: The user, device, or anything else you're evaluating flags for.
+      properties:
+        key:
+          type: string
+          minLength: 1
+          description: A stable, unique identifier, such as a user ID. Rollouts bucket on it by default.
+        attributes:
+          type: object
+          description: Anything rules can target, such as email, country, or plan.
+          additionalProperties:
+            oneOf:
+              - type: string
+              - type: number
+              - type: boolean
+              - type: array
+                items:
+                  type: string
+
+    EvaluateRequest:
+      type: object
+      required: [project, environment, flag, context]
+      additionalProperties: false
+      properties:
+        project:
+          type: string
+          description: The project's ID or key.
+        environment:
+          type: string
+          description: The environment's ID or key.
+        flag:
+          type: string
+          description: The flag's ID or key.
+        context:
+          $ref: '#/components/schemas/Context'
+        default_value:
+          description: The value to return if the flag can't be found.
+          oneOf:
+            - $ref: '#/components/schemas/FlagValue'
+            - type: 'null'
+
+    EvaluateBatchRequest:
+      type: object
+      required: [project, environment, context]
+      additionalProperties: false
+      properties:
+        project:
+          type: string
+          description: The project's ID or key.
+        environment:
+          type: string
+          description: The environment's ID or key.
+        context:
+          $ref: '#/components/schemas/Context'
+        flags:
+          type: array
+          maxItems: 100
+          description: Flag keys to evaluate. Leave it out to evaluate every active flag.
+          items:
+            type: string
+
+    EvaluationReason:
+      type: string
+      enum: [RULE_MATCH, ROLLOUT, DEFAULT, OFF, FLAG_NOT_FOUND]
+      description: |
+        Which step of evaluation decided the result:
+
+        - `FLAG_NOT_FOUND`: the flag doesn't exist or is archived.
+        - `OFF`: the flag is off in this environment.
+        - `RULE_MATCH`: a targeting rule matched. `rule_id` says which one.
+        - `ROLLOUT`: no rule matched, and the context was bucketed by the rollout.
+        - `DEFAULT`: no rule matched and there's no rollout.
+
+    EvaluationResult:
+      type: object
+      required: [flag, value, variation, reason, rule_id]
+      properties:
+        flag:
+          type: string
+          description: The flag key.
+        value:
+          description: The variation's value, or your `default_value` when the reason is `FLAG_NOT_FOUND`.
+          oneOf:
+            - $ref: '#/components/schemas/FlagValue'
+            - type: 'null'
+        variation:
+          type: [string, 'null']
+          description: The variation key, or `null` when the reason is `FLAG_NOT_FOUND`.
+        reason:
+          $ref: '#/components/schemas/EvaluationReason'
+        rule_id:
+          type: [string, 'null']
+          description: The rule that matched, when the reason is `RULE_MATCH`.
+
+    EvaluateBatchResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/EvaluationResult'
+
+    EventType:
+      type: string
+      enum: [flag.created, flag.updated, flag.archived, flag.config.updated, webhook.test]
+      description: |
+        - `flag.created`: a flag was created.
+        - `flag.updated`: a flag's name, description, tags, or variations changed, or it was unarchived.
+        - `flag.archived`: a flag was archived.
+        - `flag.config.updated`: a flag config changed, including a toggle.
+        - `webhook.test`: sent by the test endpoint. It never appears in the event log.
+
+    SubscribableEventType:
+      type: string
+      enum: [flag.created, flag.updated, flag.archived, flag.config.updated]
+
+    Event:
+      type: object
+      required: [id, type, project_id, flag_id, environment_id, actor_key_id, diff, created_at]
+      properties:
+        id:
+          type: string
+          pattern: ^evt_
+        type:
+          $ref: '#/components/schemas/EventType'
+        project_id:
+          type: string
+          pattern: ^proj_
+        flag_id:
+          type: [string, 'null']
+          pattern: ^flag_
+        environment_id:
+          type: [string, 'null']
+          pattern: ^env_
+          description: Set for `flag.config.updated` events.
+        actor_key_id:
+          type: [string, 'null']
+          pattern: ^key_
+          description: The API key that made the change.
+        diff:
+          type: object
+          required: [before, after]
+          description: The fields that changed. `before` is `null` for created resources.
+          properties:
+            before:
+              type: [object, 'null']
+              additionalProperties: true
+            after:
+              type: [object, 'null']
+              additionalProperties: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    EventList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Event'
+
+    Webhook:
+      type: object
+      required: [id, project_id, url, description, events, secret, enabled, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          pattern: ^whk_
+        project_id:
+          type: string
+          pattern: ^proj_
+        url:
+          type: string
+          format: uri
+        description:
+          type: [string, 'null']
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/SubscribableEventType'
+        secret:
+          type: string
+          description: The signing secret for this endpoint.
+        enabled:
+          type: boolean
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    WebhookCreate:
+      type: object
+      required: [url, events]
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          format: uri
+          description: An HTTPS URL.
+        description:
+          type: string
+          maxLength: 200
+        events:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/SubscribableEventType'
+        enabled:
+          type: boolean
+          default: true
+
+    WebhookUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          format: uri
+        description:
+          type: [string, 'null']
+          maxLength: 200
+        events:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/SubscribableEventType'
+        enabled:
+          type: boolean
+
+    WebhookList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Webhook'
+
+    DeliveryStatus:
+      type: string
+      enum: [pending, succeeded, failed]
+      description: |
+        - `pending`: waiting for its first attempt or a retry.
+        - `succeeded`: the endpoint answered with a `2xx` status.
+        - `failed`: every attempt failed. Retry it by hand.
+
+    WebhookDelivery:
+      type: object
+      required: [id, webhook_id, event_id, event_type, status, attempts, response_code, created_at, last_attempt_at, next_attempt_at]
+      properties:
+        id:
+          type: string
+          pattern: ^whd_
+        webhook_id:
+          type: string
+          pattern: ^whk_
+        event_id:
+          type: string
+          pattern: ^evt_
+        event_type:
+          $ref: '#/components/schemas/EventType'
+        status:
+          $ref: '#/components/schemas/DeliveryStatus'
+        attempts:
+          type: integer
+          minimum: 0
+        response_code:
+          type: [integer, 'null']
+          description: The HTTP status from the last attempt, or `null` if there's been no response yet.
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        last_attempt_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        next_attempt_at:
+          description: When the next attempt is scheduled, or `null` if none is.
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+
+    WebhookDeliveryList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/WebhookDelivery'
+
+    ListMeta:
+      type: object
+      required: [has_more, next_cursor]
+      properties:
+        has_more:
+          type: boolean
+          description: Whether there are more items after this page.
+        next_cursor:
+          type: [string, 'null']
+          description: Pass this as `cursor` to get the next page. `null` on the last page.
+
+    ErrorType:
+      type: string
+      enum:
+        - invalid_request_error
+        - authentication_error
+        - permission_error
+        - not_found_error
+        - conflict_error
+        - validation_error
+        - rate_limit_error
+        - api_error
+      description: |
+        | Type | Status |
+        | --- | --- |
+        | `invalid_request_error` | 400 |
+        | `authentication_error` | 401 |
+        | `permission_error` | 403 |
+        | `not_found_error` | 404 |
+        | `conflict_error` | 409 |
+        | `validation_error` | 422 |
+        | `rate_limit_error` | 429 |
+        | `api_error` | 500 |
+
+    ErrorCode:
+      type: string
+      enum:
+        - invalid_json
+        - invalid_parameter
+        - missing_parameter
+        - missing_api_key
+        - invalid_api_key
+        - revoked_api_key
+        - sandbox_expired
+        - client_key_not_allowed
+        - resource_not_found
+        - key_already_exists
+        - last_server_key
+        - last_environment
+        - variation_in_use
+        - idempotency_key_in_use
+        - unknown_variation
+        - invalid_variations
+        - invalid_rollout_weights
+        - invalid_rule
+        - invalid_webhook_url
+        - idempotency_key_mismatch
+        - rate_limit_exceeded
+        - internal_error
+      description: |
+        | Code | Status | Meaning |
+        | --- | --- | --- |
+        | `invalid_json` | 400 | The body isn't valid JSON. |
+        | `invalid_parameter` | 400 | A field or query parameter has the wrong type or is out of range. |
+        | `missing_parameter` | 400 | A required field or parameter is missing. |
+        | `missing_api_key` | 401 | There's no `Authorization` header. |
+        | `invalid_api_key` | 401 | The key doesn't exist. |
+        | `revoked_api_key` | 401 | The key was revoked. |
+        | `sandbox_expired` | 401 | The key's sandbox has expired. |
+        | `client_key_not_allowed` | 403 | A client key was used for something other than evaluation. |
+        | `resource_not_found` | 404 | The project, environment, flag, or other resource doesn't exist. |
+        | `key_already_exists` | 409 | Another resource already has that key. |
+        | `last_server_key` | 409 | You can't revoke the last active server key. |
+        | `last_environment` | 409 | You can't delete a project's last environment. |
+        | `variation_in_use` | 409 | A flag config still uses the variation you tried to remove. |
+        | `idempotency_key_in_use` | 409 | A request with this idempotency key is still in progress. |
+        | `unknown_variation` | 422 | A config, rule, or rollout names a variation the flag doesn't have. |
+        | `invalid_variations` | 422 | Variation values don't match the flag type, or variation keys repeat. |
+        | `invalid_rollout_weights` | 422 | Rollout weights don't add up to 100. |
+        | `invalid_rule` | 422 | A rule sets both or neither of `variation` and `rollout`. |
+        | `invalid_webhook_url` | 422 | The webhook URL isn't HTTPS. |
+        | `idempotency_key_mismatch` | 422 | The idempotency key was already used with a different request. |
+        | `rate_limit_exceeded` | 429 | Too many requests. |
+        | `internal_error` | 500 | Something went wrong on our side. |
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [type, code, message, param, request_id]
+          properties:
+            type:
+              $ref: '#/components/schemas/ErrorType'
+            code:
+              $ref: '#/components/schemas/ErrorCode'
+            message:
+              type: string
+              description: A human-readable explanation. Don't match on it; it can change.
+            param:
+              type: [string, 'null']
+              description: The field or parameter that caused the error, if there is one.
+            request_id:
+              type: string
+              description: The request's ID. Include it when you report a problem.

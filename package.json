@@ -1,0 +1,14 @@
+{
+  "name": "konfeaturely",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A demo feature-flag API, built spec-first from OpenAPI 3.1.",
+  "license": "MIT",
+  "scripts": {
+    "lint:spec": "redocly lint",
+    "preview:spec": "redocly preview-docs openapi/konfeaturely.yaml"
+  },
+  "devDependencies": {
+    "@redocly/cli": "^1.34.0"
+  }
+}
