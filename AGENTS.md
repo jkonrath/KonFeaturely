@@ -62,6 +62,7 @@ There are two repos:
 | `src/api/pagination.ts` | Cursor pagination helper. |
 | `src/api/flag-rules.ts` | Validation for variations, targeting rules, and rollouts (the 422 checks). |
 | `src/api/seed.ts` | The demo project, environments, and flags every new sandbox starts with. |
+| `src/eval/engine.ts` | The evaluation engine: rule matching, bucketing, and evaluation order. No HTTP or database code. |
 | `src/api/ids.ts`, `time.ts` | Prefixed IDs, SHA-256 hashing, ISO timestamps. |
 | `src/db/schema.ts` | The Drizzle schema. |
 | `src/db/client.ts` | `getDb()`, the lazily created database client. |
@@ -148,6 +149,16 @@ New sandboxes are seeded from `src/api/seed.ts` with a demo project, three
 environments, and four flags set up so every evaluation reason shows up somewhere.
 If you change seed data, keep that property.
 
+## Evaluation
+
+`src/eval/engine.ts` decides which variation a context gets. The order is fixed
+and the docs depend on it: archived or missing flag (`FLAG_NOT_FOUND`), flag off
+(`OFF`), rules top to bottom with the first match winning (`RULE_MATCH`), the
+environment's rollout (`ROLLOUT`), then the default variation (`DEFAULT`).
+Bucketing is deterministic, so the same flag and context always get the same
+variation. `src/api/routes/evaluate.ts` only loads rows and calls the engine.
+See [.claude/docs/evaluation.md](.claude/docs/evaluation.md) for the details.
+
 ## Database and migrations
 
 - `getDb()` connects on first use to `TURSO_DATABASE_URL`, or to `file:local.db`
@@ -216,14 +227,12 @@ containers. To check a deploy, ask the project owner to open the preview.
 ## Status
 
 What `main` contains today: health, sandbox, API keys, projects, environments,
-flags (including archive and unarchive), and flag configs (including toggle).
+flags (including archive and unarchive), flag configs (including toggle), and
+evaluation (`POST /v1/evaluate` and `POST /v1/evaluate/batch`).
 
 In flight or planned (the spec already describes these, but `main` doesn't
 implement them yet):
 
-- **Evaluation** (`POST /v1/evaluate`, `POST /v1/evaluate/batch`): in PR #4.
-  Bucketing uses SHA-256 of `{flag key}.{bucket_by value}`, first 32 bits scaled
-  to 0-100.
 - **Rate limits** (60 requests per minute per key, `X-RateLimit-*` headers) and
   **idempotency keys**: next.
 - **Webhooks** (with signed deliveries and retries) and **audit events**
@@ -235,3 +244,4 @@ Deeper notes live in `.claude/docs/`. Add a file there for any subsystem or
 decision that needs more than a paragraph here, and link it below.
 
 - [.claude/docs/README.md](.claude/docs/README.md): what belongs in that folder and how to write it.
+- [.claude/docs/evaluation.md](.claude/docs/evaluation.md): evaluation order, rule matching, and bucketing.
