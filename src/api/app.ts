@@ -1,24 +1,46 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
+import type { Context } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { authenticate } from "./auth";
+import type { AppEnv } from "./env";
 import { ApiError, errorResponse } from "./errors";
 import { newId } from "./ids";
+import { registerApiKeys } from "./routes/api-keys";
+import { registerEnvironments } from "./routes/environments";
+import { registerFlagConfigs } from "./routes/flag-configs";
+import { registerFlags } from "./routes/flags";
 import { registerHealth } from "./routes/health";
+import { registerProjects } from "./routes/projects";
+import { registerSandbox } from "./routes/sandbox";
 
-export type AppEnv = { Variables: { requestId: string } };
+export type { AppEnv };
+
+async function rawInput(c: Context, target: string): Promise<unknown> {
+  if (target === "json") return c.req.json().catch(() => undefined);
+  if (target === "query") return c.req.query();
+  if (target === "param") return c.req.param();
+  return undefined;
+}
+
+function valueAt(input: unknown, path: PropertyKey[]): unknown {
+  return path.reduce<unknown>((obj, key) => (obj && typeof obj === "object" ? (obj as Record<PropertyKey, unknown>)[key] : undefined), input);
+}
 
 export function createApp() {
   const app = new OpenAPIHono<AppEnv>({
     // Requests that fail a route's Zod schema get the spec's 400 error shape.
-    defaultHook: (result, c) => {
+    defaultHook: async (result, c) => {
       if (!result.success) {
         const issue = result.error.issues[0];
-        const param = issue?.path.length ? issue.path.join(".") : null;
-        const missing = issue?.code === "invalid_type" && issue.input === undefined;
+        const path = issue?.path ?? [];
+        const param = path.length ? path.join(".") : null;
+        const missing = path.length > 0 && valueAt(await rawInput(c, result.target), path) === undefined;
         return errorResponse(
           c,
           new ApiError(
             "invalid_request_error",
             missing ? "missing_parameter" : "invalid_parameter",
-            issue?.message ?? "The request is not valid.",
+            missing ? `${param} is required.` : `${param ?? "The request"}: ${issue?.message ?? "is not valid"}.`,
             param,
           ),
         );
@@ -32,8 +54,15 @@ export function createApp() {
     await next();
     c.header("X-Request-Id", requestId);
   });
+  app.use("/v1/*", authenticate);
 
   registerHealth(app);
+  registerSandbox(app);
+  registerApiKeys(app);
+  registerProjects(app);
+  registerEnvironments(app);
+  registerFlags(app);
+  registerFlagConfigs(app);
 
   app.notFound((c) =>
     errorResponse(
@@ -44,10 +73,12 @@ export function createApp() {
 
   app.onError((err, c) => {
     if (err instanceof ApiError) return errorResponse(c, err);
-    if (err instanceof SyntaxError) {
+    // Hono throws a 400 HTTPException when a JSON body won't parse.
+    if (err instanceof SyntaxError || (err instanceof HTTPException && err.status === 400)) {
       return errorResponse(c, new ApiError("invalid_request_error", "invalid_json", "The request body is not valid JSON."));
     }
-    console.error(err);
+    // Tag the log line with the request ID so it can be found from an error response.
+    console.error(`[${c.get("requestId")}] ${c.req.method} ${c.req.path} failed:`, err);
     return errorResponse(c, new ApiError("api_error", "internal_error", "Something went wrong on our side."));
   });
 

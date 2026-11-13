@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { app } from "@/api/app";
+import { newSandbox } from "./helpers";
 import { checkResponse } from "./spec";
 
 describe("GET /v1/health", () => {
@@ -18,7 +19,8 @@ describe("GET /v1/health", () => {
 
 describe("unknown routes", () => {
   it("return the spec's 404 error shape", async () => {
-    const res = await app.request("/v1/nope");
+    const { server } = await newSandbox();
+    const res = await app.request("/v1/nope", { headers: { Authorization: `Bearer ${server}` } });
     expect(res.status).toBe(404);
     // Any documented 404 uses the shared NotFound response, so check against one.
     expect(await checkResponse("/v1/projects/{project}", "get", res.clone())).toEqual([]);

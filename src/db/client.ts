@@ -11,8 +11,13 @@ let db: LibSQLDatabase<typeof schema> | undefined;
  */
 export function getDb() {
   if (!db) {
+    const url = process.env.TURSO_DATABASE_URL;
+    // Vercel's file system is read-only, so the local fallback can't work there.
+    if (!url && process.env.VERCEL) {
+      throw new Error("TURSO_DATABASE_URL is not set for this Vercel environment. Add it (and TURSO_AUTH_TOKEN) in the project's settings, then redeploy.");
+    }
     const client = createClient({
-      url: process.env.TURSO_DATABASE_URL ?? "file:local.db",
+      url: url ?? "file:local.db",
       authToken: process.env.TURSO_AUTH_TOKEN,
     });
     db = drizzle(client, { schema });
