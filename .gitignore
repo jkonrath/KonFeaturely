@@ -3,3 +3,6 @@ node_modules/
 .env*
 !.env.example
 .vercel/
+local.db*
+next-env.d.ts
+*.tsbuildinfo
