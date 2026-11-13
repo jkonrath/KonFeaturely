@@ -2437,7 +2437,9 @@ components:
         - `contains`, `starts_with`, `ends_with`: string comparison
         - `lt`, `lte`, `gt`, `gte`: number comparison
 
-        If the context doesn't have the attribute, the rule doesn't match.
+        If the attribute is a list, the rule matches when any item in it does. If
+        the context doesn't have the attribute, the rule doesn't match, even for
+        `not_in`.
 
     Rollout:
       type: object
@@ -2448,7 +2450,11 @@ components:
           default: key
           description: |
             The context attribute to bucket by. The default, `key`, uses the context's
-            `key`. The same value always lands in the same bucket for a given flag.
+            `key`. If the context doesn't have the attribute, the context key is used.
+
+            The bucket is the first 32 bits of SHA-256 of `{flag key}.{value}`,
+            scaled to 0-100. Variations take buckets in the order they're listed,
+            so the same value always gets the same variation for a given flag.
         weights:
           type: array
           minItems: 1
