@@ -7,6 +7,7 @@ import { ApiError, errorResponse } from "./errors";
 import { newId } from "./ids";
 import { registerApiKeys } from "./routes/api-keys";
 import { registerEnvironments } from "./routes/environments";
+import { registerEvaluate } from "./routes/evaluate";
 import { registerFlagConfigs } from "./routes/flag-configs";
 import { registerFlags } from "./routes/flags";
 import { registerHealth } from "./routes/health";
@@ -63,6 +64,7 @@ export function createApp() {
   registerEnvironments(app);
   registerFlags(app);
   registerFlagConfigs(app);
+  registerEvaluate(app);
 
   app.notFound((c) =>
     errorResponse(
