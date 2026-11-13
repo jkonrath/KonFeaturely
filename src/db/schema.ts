@@ -100,3 +100,30 @@ export const flagConfigs = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.flagId, t.environmentId] }), index("flag_configs_environment").on(t.environmentId)],
 );
+
+// One row per API key (or client IP, for unauthenticated routes) per minute.
+export const rateLimits = sqliteTable(
+  "rate_limits",
+  {
+    bucket: text("bucket").notNull(),
+    windowStart: integer("window_start").notNull(),
+    count: integer("count").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.bucket, t.windowStart] }), index("rate_limits_window").on(t.windowStart)],
+);
+
+// Saved responses for POST requests sent with an Idempotency-Key header.
+// Rows older than 24 hours are ignored and cleaned up.
+export const idempotencyKeys = sqliteTable(
+  "idempotency_keys",
+  {
+    scope: text("scope").notNull(),
+    key: text("key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    status: text("status", { enum: ["in_progress", "done"] }).notNull(),
+    responseStatus: integer("response_status"),
+    responseBody: text("response_body"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.scope, t.key] }), index("idempotency_keys_created").on(t.createdAt)],
+);

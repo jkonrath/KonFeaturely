@@ -61,6 +61,9 @@ There are two repos:
 | `src/api/resolve.ts` | Looks up projects, environments, and flags by ID or key. |
 | `src/api/pagination.ts` | Cursor pagination helper. |
 | `src/api/flag-rules.ts` | Validation for variations, targeting rules, and rollouts (the 422 checks). |
+| `src/api/rate-limit.ts` | Rate limit middleware: 60 requests per minute per key, `X-RateLimit-*` headers. |
+| `src/api/idempotency.ts` | Idempotency-Key middleware: saves and replays POST responses for 24 hours. |
+| `src/api/client-ip.ts` | Reads the caller's IP from `X-Forwarded-For`. |
 | `src/api/seed.ts` | The demo project, environments, and flags every new sandbox starts with. |
 | `src/eval/engine.ts` | The evaluation engine: rule matching, bucketing, and evaluation order. No HTTP or database code. |
 | `src/api/ids.ts`, `time.ts` | Prefixed IDs, SHA-256 hashing, ISO timestamps. |
@@ -83,9 +86,15 @@ There are two repos:
    It hashes the key, looks it up, rejects revoked keys and expired sandboxes,
    and limits client keys to the evaluate endpoints. It then sets `c.var.auth`
    to `{ sandboxId, keyId, keyType }`.
-4. The route handler validates input with its Zod schema, reads or writes the
+4. `rateLimit` (`src/api/rate-limit.ts`) counts the request against its key (or
+   the caller's IP for `POST /v1/sandbox`), sets the `X-RateLimit-*` headers, and
+   returns a 429 over 60 requests per minute. Then `idempotency`
+   (`src/api/idempotency.ts`) replays a saved response if a `POST` repeats an
+   `Idempotency-Key`. See
+   [.claude/docs/rate-limits-idempotency.md](.claude/docs/rate-limits-idempotency.md).
+5. The route handler validates input with its Zod schema, reads or writes the
    database, and returns the row through a `format*` function.
-5. Errors: throw `ApiError(type, code, message, param)` from anywhere. The
+6. Errors: throw `ApiError(type, code, message, param)` from anywhere. The
    app's `onError` turns it into the spec's error body, and the status code comes
    from the error type (400, 401, 403, 404, 409, 422, 429, 500). Zod failures
    become a 400 with `missing_parameter` or `invalid_parameter`. Anything else is
@@ -134,6 +143,8 @@ Defined in `src/db/schema.ts`. All tables are SQLite; JSON columns are stored as
 | `projects` | `id`, `sandbox_id`, `key`, `name` | Unique on (`sandbox_id`, `key`). New projects get default environments. |
 | `environments` | `id`, `project_id`, `key`, `name` | Unique on (`project_id`, `key`). A project can't delete its last environment. |
 | `flags` | `id`, `project_id`, `key`, `type`, `variations` (JSON), `tags` (JSON), `archived_at` | Unique on (`project_id`, `key`). Types: `boolean`, `string`, `number`, `json`. Boolean flags default to `on`/`off` variations. |
+| `rate_limits` | (`bucket`, `window_start`), `count` | One row per key or IP per minute. Old windows are pruned. |
+| `idempotency_keys` | (`scope`, `key`), `request_hash`, `status`, `response_status`, `response_body` | Saved POST responses. Ignored and pruned after 24 hours. |
 | `flag_configs` | (`flag_id`, `environment_id`), `enabled`, `default_variation`, `off_variation`, `rules` (JSON), `rollout` (JSON) | One row per flag per environment, created whenever a flag or an environment is created. |
 
 Hierarchy: sandbox → API keys and projects → environments and flags → one flag
@@ -227,16 +238,15 @@ containers. To check a deploy, ask the project owner to open the preview.
 ## Status
 
 What `main` contains today: health, sandbox, API keys, projects, environments,
-flags (including archive and unarchive), flag configs (including toggle), and
-evaluation (`POST /v1/evaluate` and `POST /v1/evaluate/batch`).
+flags (including archive and unarchive), flag configs (including toggle),
+evaluation (`POST /v1/evaluate` and `POST /v1/evaluate/batch`), rate limits, and
+idempotency keys.
 
 In flight or planned (the spec already describes these, but `main` doesn't
 implement them yet):
 
-- **Rate limits** (60 requests per minute per key, `X-RateLimit-*` headers) and
-  **idempotency keys**: next.
 - **Webhooks** (with signed deliveries and retries) and **audit events**
-  (`/v1/projects/{project}/events`): after that.
+  (`/v1/projects/{project}/events`): next.
 
 ## Further docs
 
@@ -245,3 +255,4 @@ decision that needs more than a paragraph here, and link it below.
 
 - [.claude/docs/README.md](.claude/docs/README.md): what belongs in that folder and how to write it.
 - [.claude/docs/evaluation.md](.claude/docs/evaluation.md): evaluation order, rule matching, and bucketing.
+- [.claude/docs/rate-limits-idempotency.md](.claude/docs/rate-limits-idempotency.md): how requests are counted and how idempotent replays work.

@@ -175,6 +175,9 @@ paths:
       responses:
         '201':
           description: The sandbox was created.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -206,6 +209,12 @@ paths:
                   name: Demo project
                   created_at: '2026-11-13T09:00:00Z'
                   updated_at: '2026-11-13T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/IdempotencyKeyInUse'
+        '422':
+          $ref: '#/components/responses/IdempotencyKeyMismatch'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     get:
@@ -288,6 +297,9 @@ paths:
       responses:
         '201':
           description: The key was created.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -423,6 +435,9 @@ paths:
       responses:
         '201':
           description: The project was created.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -599,6 +614,9 @@ paths:
       responses:
         '201':
           description: The environment was created.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -820,6 +838,9 @@ paths:
       responses:
         '201':
           description: The flag was created.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -988,6 +1009,9 @@ paths:
       responses:
         '200':
           description: The archived flag.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -1011,12 +1035,18 @@ paths:
                 archived_at: '2026-11-13T10:00:00Z'
                 created_at: '2026-11-13T09:00:00Z'
                 updated_at: '2026-11-13T10:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyKeyInUse'
+        '422':
+          $ref: '#/components/responses/IdempotencyKeyMismatch'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -1034,6 +1064,9 @@ paths:
       responses:
         '200':
           description: The restored flag.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -1057,12 +1090,18 @@ paths:
                 archived_at: null
                 created_at: '2026-11-13T09:00:00Z'
                 updated_at: '2026-11-13T10:05:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyKeyInUse'
+        '422':
+          $ref: '#/components/responses/IdempotencyKeyMismatch'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -1217,6 +1256,9 @@ paths:
       responses:
         '200':
           description: The updated flag config.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -1251,6 +1293,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyKeyInUse'
+        '422':
+          $ref: '#/components/responses/IdempotencyKeyMismatch'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -1450,6 +1496,9 @@ paths:
       responses:
         '201':
           description: The webhook endpoint was created.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -1472,6 +1521,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyKeyInUse'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '429':
@@ -1586,6 +1637,9 @@ paths:
       responses:
         '202':
           description: The test delivery was queued.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -1601,12 +1655,18 @@ paths:
                 created_at: '2026-11-13T10:25:00Z'
                 last_attempt_at: null
                 next_attempt_at: '2026-11-13T10:25:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyKeyInUse'
+        '422':
+          $ref: '#/components/responses/IdempotencyKeyMismatch'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -1695,6 +1755,9 @@ paths:
       responses:
         '202':
           description: The retry was queued.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -1710,12 +1773,18 @@ paths:
                 created_at: '2026-11-13T10:30:00Z'
                 last_attempt_at: '2026-11-13T12:31:00Z'
                 next_attempt_at: '2026-11-13T13:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyKeyInUse'
+        '422':
+          $ref: '#/components/responses/IdempotencyKeyMismatch'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -1978,6 +2047,13 @@ components:
       schema:
         type: integer
       example: 42
+    IdempotentReplayed:
+      description: |
+        Present and `true` when this response is a replay of an earlier request with
+        the same `Idempotency-Key`. Absent on the first response.
+      schema:
+        type: boolean
+      example: true
 
   responses:
     BadRequest:
@@ -2033,7 +2109,9 @@ components:
               param: project
               request_id: req_4Tz7Lq1VmXc9
     Conflict:
-      description: The request conflicts with the current state, for example a key that's already taken.
+      description: |
+        The request conflicts with the current state, for example a key that's already
+        taken, or a request with the same `Idempotency-Key` is still in progress.
       content:
         application/json:
           schema:
@@ -2046,7 +2124,9 @@ components:
               param: key
               request_id: req_9Pc4Wm7KxNb2
     UnprocessableEntity:
-      description: The request was well formed, but its values don't make sense together.
+      description: |
+        The request was well formed, but its values don't make sense together, or its
+        `Idempotency-Key` was already used with a different request.
       content:
         application/json:
           schema:
@@ -2058,6 +2138,32 @@ components:
               message: Rollout weights add up to 90. They must add up to 100.
               param: rollout.weights
               request_id: req_1Mx6Rv3HtQp8
+    IdempotencyKeyInUse:
+      description: A request with the same `Idempotency-Key` is still in progress. Retry it in a moment.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: conflict_error
+              code: idempotency_key_in_use
+              message: A request with this idempotency key is still in progress. Retry it in a moment.
+              param: Idempotency-Key
+              request_id: req_3Vd8Hn1QzLw6
+    IdempotencyKeyMismatch:
+      description: The `Idempotency-Key` was already used with a different request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: validation_error
+              code: idempotency_key_mismatch
+              message: This idempotency key was already used with a different request. Use a new key.
+              param: Idempotency-Key
+              request_id: req_6Tc1Rw9KpXm4
     TooManyRequests:
       description: The API key has made too many requests. Wait for the number of seconds in `Retry-After`.
       headers:
