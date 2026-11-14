@@ -5,7 +5,7 @@
 `tests/live/api.test.ts` walks the whole API over HTTP against a deployed URL,
 in order: health and the served spec, sandbox (with an idempotent replay), auth
 errors, API keys, projects, environments, flags, flag configs, evaluation,
-webhooks and deliveries, the audit log, then cleanup. Every response goes
+webhooks and deliveries, the audit log, the organization with key roles and environment protection, then cleanup. Every response goes
 through the same `checkResponse()` contract check as the in-process tests
 (`tests/spec.ts`), so a deploy that drifts from `openapi/konfeaturely.yaml` fails.
 

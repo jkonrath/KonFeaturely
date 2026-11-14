@@ -4,7 +4,7 @@ import { getDb } from "@/db/client";
 import { apiKeys, environments, flagConfigs, flags, projects, sandboxes } from "@/db/schema";
 import { generateKeySecret } from "../auth";
 import type { AppEnv } from "../env";
-import { formatApiKey, formatProject, formatSandbox } from "../format";
+import { defaultSlug, formatApiKey, formatProject, formatSandbox } from "../format";
 import { newId } from "../ids";
 import { ok } from "../schemas";
 import { demoProjectRows } from "../seed";
@@ -25,14 +25,23 @@ const getSandbox = createRoute({
 
 async function newKeyRow(sandboxId: string, type: "server" | "client", name: string, now: Date) {
   const { secret, prefix, secretHash } = await generateKeySecret(type);
-  const row = { id: newId("key"), sandboxId, name, type, prefix, secretHash, createdAt: now, revokedAt: null };
+  const row = { id: newId("key"), sandboxId, name, type, role: type === "server" ? ("admin" as const) : null, prefix, secretHash, createdAt: now, revokedAt: null };
   return { row, secret };
 }
 
 export function registerSandbox(app: OpenAPIHono<AppEnv>) {
   app.openapi(createSandbox, async (c) => {
     const now = new Date();
-    const sandbox = { id: newId("sbx"), createdAt: now, expiresAt: new Date(now.getTime() + SANDBOX_LIFETIME_MS) };
+    const id = newId("sbx");
+    const sandbox = {
+      id,
+      slug: defaultSlug(id),
+      name: "Sandbox",
+      claimedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      expiresAt: new Date(now.getTime() + SANDBOX_LIFETIME_MS),
+    };
     const server = await newKeyRow(sandbox.id, "server", "Default server key", now);
     const client = await newKeyRow(sandbox.id, "client", "Default client key", now);
     const demo = demoProjectRows(sandbox.id, now);

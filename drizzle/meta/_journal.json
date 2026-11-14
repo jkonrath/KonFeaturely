@@ -29,6 +29,13 @@
       "when": 1794612616333,
       "tag": "0003_webhooks_events",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1794620050814,
+      "tag": "0004_organizations_roles",
+      "breakpoints": true
     }
   ]
 }

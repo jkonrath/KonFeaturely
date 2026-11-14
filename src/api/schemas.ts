@@ -49,3 +49,9 @@ export const Json = { "application/json": { schema: z.any() } } as const;
 
 /** A response entry whose body the contract tests check against the spec. */
 export const ok = (description: string) => ({ description, content: Json });
+
+export const Slug = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]{1,38}[a-z0-9]$/, "must be 3 to 40 lowercase letters, digits, and hyphens, starting with a letter and not ending with a hyphen");
+
+export const KeyRole = z.enum(["admin", "editor", "viewer"]);

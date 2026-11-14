@@ -3,7 +3,8 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { events, flagConfigs } from "@/db/schema";
 import { diffOf, newEvent, publish } from "@/webhooks/events";
-import type { AppEnv } from "../env";
+import { authorizeConfigChange } from "../auth";
+import type { AppEnv, Auth } from "../env";
 import { checkConfig } from "../flag-rules";
 import { formatFlagConfig } from "../format";
 import { findEnvironment, findFlag, findProject } from "../resolve";
@@ -65,18 +66,18 @@ async function loadConfig(sandboxId: string, params: z.infer<typeof ConfigParams
 
 /** Saves a changed config and records a flag.config.updated event if anything changed. */
 async function saveConfig(
-  ids: { projectId: string; actorKeyId: string },
+  auth: Auth,
+  projectId: string,
   before: typeof flagConfigs.$inferSelect,
   after: typeof flagConfigs.$inferSelect,
 ) {
   const diff = diffOf(formatFlagConfig(before), formatFlagConfig(after));
   if (!diff) return before;
-  const event = newEvent({
-    projectId: ids.projectId,
+  const event = newEvent(auth, {
+    projectId,
     type: "flag.config.updated",
     flagId: before.flagId,
     environmentId: before.environmentId,
-    actorKeyId: ids.actorKeyId,
     diff,
   });
   const db = getDb();
@@ -98,7 +99,8 @@ export function registerFlagConfigs(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(replaceConfig, async (c) => {
-    const { project, flag, config } = await loadConfig(c.var.auth.sandboxId, c.req.valid("param"));
+    const { project, flag, env, config } = await loadConfig(c.var.auth.sandboxId, c.req.valid("param"));
+    authorizeConfigChange(c, env);
     const body = c.req.valid("json");
     const { rules, rollout } = checkConfig(flag.variations, body);
     const updated = {
@@ -110,18 +112,19 @@ export function registerFlagConfigs(app: OpenAPIHono<AppEnv>) {
       rollout,
       updatedAt: new Date(),
     };
-    const saved = await saveConfig({ projectId: project.id, actorKeyId: c.var.auth.keyId }, config, updated);
+    const saved = await saveConfig(c.var.auth, project.id, config, updated);
     return c.json(formatFlagConfig(saved), 200);
   });
 
   app.openapi(toggleConfig, async (c) => {
-    const { project, config } = await loadConfig(c.var.auth.sandboxId, c.req.valid("param"));
+    const { project, env, config } = await loadConfig(c.var.auth.sandboxId, c.req.valid("param"));
+    authorizeConfigChange(c, env);
     // With no body, flip the current state.
     let body: { enabled?: boolean } = {};
     if (c.req.header("content-type")?.includes("application/json")) body = c.req.valid("json") ?? {};
     const enabled = body.enabled ?? !config.enabled;
     const updated = { ...config, enabled, updatedAt: new Date() };
-    const saved = await saveConfig({ projectId: project.id, actorKeyId: c.var.auth.keyId }, config, updated);
+    const saved = await saveConfig(c.var.auth, project.id, config, updated);
     return c.json(formatFlagConfig(saved), 200);
   });
 }

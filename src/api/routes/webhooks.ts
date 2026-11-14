@@ -6,6 +6,7 @@ import { attemptDelivery } from "@/webhooks/deliver";
 import { newEvent } from "@/webhooks/events";
 import { checkWebhookUrl } from "@/webhooks/url";
 import { runInBackground } from "../background";
+import { authorize } from "../auth";
 import type { AppEnv } from "../env";
 import { ApiError } from "../errors";
 import { formatDelivery, formatWebhook } from "../format";
@@ -126,6 +127,7 @@ async function findWebhook(sandboxId: string, params: { project: string; webhook
 
 export function registerWebhooks(app: OpenAPIHono<AppEnv>) {
   app.openapi(listWebhooks, async (c) => {
+    authorize(c, "webhooks.manage");
     const project = await findProject(c.var.auth.sandboxId, c.req.valid("param").project);
     const page = paginate(webhooks, "newest", c.req.valid("query"), (w: typeof webhooks.$inferSelect) => ({ t: w.createdAt.getTime(), id: w.id }));
     const rows = await getDb()
@@ -138,6 +140,7 @@ export function registerWebhooks(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(createWebhook, async (c) => {
+    authorize(c, "webhooks.manage");
     const project = await findProject(c.var.auth.sandboxId, c.req.valid("param").project);
     const body = c.req.valid("json");
     checkWebhookUrl(body.url);
@@ -158,11 +161,13 @@ export function registerWebhooks(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(getWebhook, async (c) => {
+    authorize(c, "webhooks.manage");
     const { hook } = await findWebhook(c.var.auth.sandboxId, c.req.valid("param"));
     return c.json(formatWebhook(hook), 200);
   });
 
   app.openapi(updateWebhook, async (c) => {
+    authorize(c, "webhooks.manage");
     const { hook } = await findWebhook(c.var.auth.sandboxId, c.req.valid("param"));
     const body = c.req.valid("json");
     if (body.url !== undefined) checkWebhookUrl(body.url);
@@ -179,6 +184,7 @@ export function registerWebhooks(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(deleteWebhook, async (c) => {
+    authorize(c, "webhooks.manage");
     const { hook } = await findWebhook(c.var.auth.sandboxId, c.req.valid("param"));
     const db = getDb();
     await db.batch([db.delete(webhookDeliveries).where(eq(webhookDeliveries.webhookId, hook.id)), db.delete(webhooks).where(eq(webhooks.id, hook.id))]);
@@ -186,9 +192,10 @@ export function registerWebhooks(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(testWebhook, async (c) => {
+    authorize(c, "webhooks.manage");
     const { project, hook } = await findWebhook(c.var.auth.sandboxId, c.req.valid("param"));
     // Test events are stored so the delivery can point at one, but the event log skips them.
-    const event = newEvent({ projectId: project.id, type: "webhook.test", actorKeyId: c.var.auth.keyId, diff: { before: null, after: null } });
+    const event = newEvent(c.var.auth, { projectId: project.id, type: "webhook.test", diff: { before: null, after: null } });
     const now = new Date();
     const delivery = {
       id: newId("whd"),
@@ -209,6 +216,7 @@ export function registerWebhooks(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(listDeliveries, async (c) => {
+    authorize(c, "webhooks.manage");
     const { hook } = await findWebhook(c.var.auth.sandboxId, c.req.valid("param"));
     const query = c.req.valid("query");
     const page = paginate(webhookDeliveries, "newest", query, (d: typeof webhookDeliveries.$inferSelect) => ({ t: d.createdAt.getTime(), id: d.id }));
@@ -222,6 +230,7 @@ export function registerWebhooks(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(retryDelivery, async (c) => {
+    authorize(c, "webhooks.manage");
     const params = c.req.valid("param");
     const { hook } = await findWebhook(c.var.auth.sandboxId, params);
     const db = getDb();

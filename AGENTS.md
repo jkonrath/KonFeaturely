@@ -55,7 +55,9 @@ There are two repos:
 | `app/page.tsx`, `app/layout.tsx` | A minimal landing page. |
 | `src/api/app.ts` | Builds the Hono app: request IDs, auth middleware, route registration, 400/404/500 handling. |
 | `src/api/routes/` | One file per resource. Each exports a `register*` function that adds its routes. |
-| `src/api/auth.ts` | API key auth middleware and key generation. |
+| `src/api/auth.ts` | API key auth middleware, key generation, and `authorize()` / `authorizeConfigChange()`, which turn a failed permission check into a 403. |
+| `src/auth/permissions.ts` | The permissions module: roles, actions, `can(role, action)`, and the protected-environment check. Shared by the API and (later) the dashboard. |
+| `src/email/invitations.ts` | Sends invitation emails. A logging stub until email is set up. |
 | `src/api/errors.ts` | `ApiError` and the error response shape. Error types and codes mirror the spec's enums. |
 | `src/api/schemas.ts` | Zod versions of the spec's request schemas. |
 | `src/api/format.ts` | Turns database rows into the spec's response shapes (snake_case, ISO 8601 times). |
@@ -90,18 +92,19 @@ There are two repos:
    and in every error body.
 3. `authenticate` (`src/api/auth.ts`) checks the `Authorization: Bearer <key>`
    header, except on the public routes `GET /v1/health` and `POST /v1/sandbox`.
-   It hashes the key, looks it up, rejects revoked keys and expired sandboxes,
-   and limits client keys to the evaluate endpoints. It then sets `c.var.auth`
-   to `{ sandboxId, keyId, keyType }`.
+   It hashes the key, looks it up, rejects revoked keys and expired (unclaimed)
+   sandboxes, and limits client keys to the evaluate endpoints. It then sets
+   `c.var.auth` to `{ sandboxId, keyId, keyType, role, actor }`.
 4. `rateLimit` (`src/api/rate-limit.ts`) counts the request against its key (or
    the caller's IP for `POST /v1/sandbox`), sets the `X-RateLimit-*` headers, and
    returns a 429 over 60 requests per minute. Then `idempotency`
    (`src/api/idempotency.ts`) replays a saved response if a `POST` repeats an
    `Idempotency-Key`. See
    [.claude/docs/rate-limits-idempotency.md](.claude/docs/rate-limits-idempotency.md).
-5. The route handler validates input with its Zod schema, reads or writes the
-   database, and returns the row through a `format*` function. Flag and config
-   changes also write an audit event and queue webhook deliveries, which are sent
+5. The route handler checks the key's role with `authorize(c, action)` (see
+   [Roles and permissions](#roles-and-permissions)), validates input with its Zod schema, reads or writes the
+   database, and returns the row through a `format*` function. Changes also write
+   an audit event, and flag changes queue webhook deliveries, which are sent
    after the response. After any authenticated request, due webhook retries are
    attempted in the background. See
    [.claude/docs/webhooks-events.md](.claude/docs/webhooks-events.md).
@@ -113,10 +116,23 @@ There are two repos:
 
 ### Multi-tenancy
 
-Every sandbox is an isolated tenant. Every query must be scoped to
+Every organization is an isolated tenant. A sandbox is an organization nobody
+has claimed yet; in the database both are rows of the `sandboxes` table, and
+`c.var.auth.sandboxId` is the organization's ID. Every query must be scoped to
 `c.var.auth.sandboxId`, directly (projects, API keys) or through a parent you
 already resolved inside the sandbox (environments, flags, configs through
 their project). The `find*` helpers in `src/api/resolve.ts` do this; use them.
+
+### Roles and permissions
+
+Server keys have a role (`admin`, `editor`, or `viewer`; a null stored role
+means `admin`). Members have one of those or `owner`. `src/auth/permissions.ts`
+maps each action to the lowest role that can take it, and it must match the
+"Roles and permissions" table in the spec's overview. Every handler that writes,
+or reads webhooks, API keys, or invitations, starts with `authorize(c, action)`.
+Flag config writes call `authorizeConfigChange(c, env)` instead, which also
+applies environment protection. Reads anyone in the organization can make need
+no check.
 
 ### Conventions
 
@@ -140,9 +156,10 @@ their project). The `find*` helpers in `src/api/resolve.ts` do this; use them.
   that deletes a parent also deletes its children in the same batch.
 - **Uniqueness conflicts:** catch the insert error with `isUniqueViolation()` and
   throw a 409 `key_already_exists`.
-- **Audit events:** a handler that changes a flag or flag config inserts a
-  `newEvent()` row in the same batch as the change, then calls `publish()`. Skip
-  both when `diffOf()` finds no change.
+- **Audit events:** a handler that changes a flag, flag config, environment
+  protection, the organization, a member, an invitation, or an API key inserts a
+  `newEvent(c.var.auth, {...})` row in the same batch as the change, then calls
+  `publish()` for flag events. Skip both when nothing changed.
 - **New routes:** define them with `createRoute` in a file under
   `src/api/routes/`, export a `register*` function, and call it in `createApp()`.
 
@@ -152,19 +169,22 @@ Defined in `src/db/schema.ts`. All tables are SQLite; JSON columns are stored as
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
-| `sandboxes` | `id`, `created_at`, `expires_at` | One per tenant. Lives 7 days (`SANDBOX_LIFETIME_MS` in `routes/sandbox.ts`). |
-| `api_keys` | `id`, `sandbox_id`, `type` (`server` or `client`), `prefix`, `secret_hash`, `revoked_at` | Unique on `secret_hash`. A sandbox can't revoke its last server key. |
+| `sandboxes` | `id`, `slug`, `name`, `claimed_at`, `created_at`, `updated_at`, `expires_at` | The organizations table (the name stays for deploy safety). An unclaimed sandbox lives 7 days (`SANDBOX_LIFETIME_MS` in `routes/sandbox.ts`); a claimed one never expires. Unique on `slug`. |
+| `users` | `id`, `email`, `name`, `email_verified`, `image` | Shaped like Better Auth's user model. Unique on `email`. |
+| `members` | `id`, `sandbox_id`, `user_id`, `role` | One row per person per organization. Unique on (`sandbox_id`, `user_id`). |
+| `invitations` | `id`, `sandbox_id`, `email`, `role`, `token_hash`, `inviter_*`, `expires_at`, `accepted_at`, `revoked_at` | Status is worked out from the timestamps. Lives 7 days. |
+| `api_keys` | `id`, `sandbox_id`, `type` (`server` or `client`), `role`, `prefix`, `secret_hash`, `revoked_at` | Unique on `secret_hash`. A sandbox can't revoke its last server key. |
 | `projects` | `id`, `sandbox_id`, `key`, `name` | Unique on (`sandbox_id`, `key`). New projects get default environments. |
-| `environments` | `id`, `project_id`, `key`, `name` | Unique on (`project_id`, `key`). A project can't delete its last environment. |
+| `environments` | `id`, `project_id`, `key`, `name`, `protected`, `allowed_roles` (JSON) | Unique on (`project_id`, `key`). A project can't delete its last environment. |
 | `flags` | `id`, `project_id`, `key`, `type`, `variations` (JSON), `tags` (JSON), `archived_at` | Unique on (`project_id`, `key`). Types: `boolean`, `string`, `number`, `json`. Boolean flags default to `on`/`off` variations. |
 | `rate_limits` | (`bucket`, `window_start`), `count` | One row per key or IP per minute. Old windows are pruned. |
 | `idempotency_keys` | (`scope`, `key`), `request_hash`, `status`, `response_status`, `response_body` | Saved POST responses. Ignored and pruned after 24 hours. |
 | `flag_configs` | (`flag_id`, `environment_id`), `enabled`, `default_variation`, `off_variation`, `rules` (JSON), `rollout` (JSON) | One row per flag per environment, created whenever a flag or an environment is created. |
-| `events` | `id`, `project_id`, `type`, `flag_id`, `environment_id`, `actor_key_id`, `diff` (JSON) | The audit log. Also holds `webhook.test` events, which are never listed. |
+| `events` | `id`, `sandbox_id`, `project_id` (null for org-wide events), `type`, `flag_id`, `environment_id`, `actor_type`, `actor_id`, `actor_name`, `actor_key_id`, `diff` (JSON) | The audit log. Also holds `webhook.test` events, which are never listed. |
 | `webhooks` | `id`, `project_id`, `url`, `events` (JSON), `secret`, `enabled` | Webhook endpoints. |
 | `webhook_deliveries` | `id`, `webhook_id`, `event_id`, `status`, `attempts`, `response_code`, `next_attempt_at` | One per event per endpoint. Retried until it succeeds or reaches 5 attempts. |
 
-Hierarchy: sandbox → API keys and projects → environments, flags, webhooks, and
+Hierarchy: organization (sandbox) → API keys, members, invitations, and projects → environments, flags, webhooks, and
 events → one flag config for each (flag, environment) pair, and deliveries per
 webhook.
 
@@ -269,12 +289,13 @@ environments, flags (including archive and unarchive), flag configs (including
 toggle), evaluation, webhooks (signed deliveries, retries, test events), and
 audit events, plus rate limits and idempotency keys.
 
-In progress, **Phase 2** (accounts, organizations, roles, and a dashboard). The spec
-already documents the organization, members, invitations, environment protection,
-and org audit log endpoints, plus key roles and event actors; those endpoints aren't
-implemented yet, and `src/api/format.ts` fills the new fields with temporary values.
-See [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md) for the
-design and the order of work.
+In progress, **Phase 2** (accounts, organizations, roles, and a dashboard). The API
+side is done: organization, members, invitations, key roles, environment
+protection, and the org audit log all work with API keys. Still to come: sign-up
+and sign-in (which is how a sandbox gets claimed and members join), invitation
+emails, and the dashboard. Until sign-up exists, no organization is claimed, so
+`POST /v1/invitations` always returns `organization_not_claimed` outside tests.
+See [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md).
 
 Planned:
 

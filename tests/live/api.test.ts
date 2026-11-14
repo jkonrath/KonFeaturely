@@ -218,6 +218,42 @@ describe(`live API at ${BASE_URL}`, () => {
     expect(configs.json.data.every((e: { environment_id: string | null }) => e.environment_id)).toBe(true);
   });
 
+  it("manages the organization, roles, and protection", async () => {
+    const editor = (await contract("POST", "/v1/api-keys", "/v1/api-keys", { key: admin, body: { type: "server", role: "editor" } })).json.secret;
+    const viewer = (await contract("POST", "/v1/api-keys", "/v1/api-keys", { key: admin, body: { type: "server", role: "viewer" } })).json.secret;
+
+    const org = await contract("GET", "/v1/organization", "/v1/organization", { key: viewer });
+    expect(org.json.claimed).toBe(false);
+    const renamed = await contract("PATCH", "/v1/organization", "/v1/organization", { key: admin, body: { name: "Live tests" } });
+    expect(renamed.json.name).toBe("Live tests");
+    const denied = await contract("PATCH", "/v1/organization", "/v1/organization", { key: viewer, body: { name: "Nope" } });
+    expect(denied.json.error.code).toBe("insufficient_role");
+
+    const members = await contract("GET", "/v1/members", "/v1/members", { key: viewer });
+    expect(members.json.data).toEqual([]);
+    expect((await contract("GET", "/v1/members/{member}", "/v1/members/mem_nope", { key: viewer })).status).toBe(404);
+    const invite = await contract("POST", "/v1/invitations", "/v1/invitations", { key: admin, body: { email: "live@example.com", role: "viewer" } });
+    expect(invite.json.error.code).toBe("organization_not_claimed");
+    expect((await contract("GET", "/v1/invitations", "/v1/invitations", { key: admin })).json.data).toEqual([]);
+    expect((await contract("DELETE", "/v1/invitations/{invitation}", "/v1/invitations/inv_nope", { key: admin })).status).toBe(404);
+
+    const PROTECT = "/v1/projects/{project}/environments/{environment}/protection";
+    const prot = await contract("PUT", PROTECT, "/v1/projects/demo/environments/production/protection", {
+      key: admin,
+      body: { enabled: true, allowed_roles: ["admin"] },
+    });
+    expect(prot.json.protection.enabled).toBe(true);
+    const TOGGLE = "/v1/projects/{project}/flags/{flag}/environments/{environment}/toggle";
+    const blocked = await contract("POST", TOGGLE, "/v1/projects/demo/flags/dark-mode/environments/production/toggle", { key: editor });
+    expect(blocked.json.error.code).toBe("environment_protected");
+
+    const log = await contract("GET", "/v1/audit-log", "/v1/audit-log", { key: viewer });
+    const types = log.json.data.map((e: { type: string }) => e.type);
+    expect(types).toContain("organization.updated");
+    expect(types).toContain("environment.protection.updated");
+    expect(types).toContain("api_key.created");
+  });
+
   it("cleans up", async () => {
     const hook = await contract("DELETE", "/v1/projects/{project}/webhooks/{webhook}", `/v1/projects/${project}/webhooks/${hookId}`, { key: ops });
     expect(hook.status).toBe(204);

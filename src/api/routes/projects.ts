@@ -2,6 +2,7 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { environments, events, flagConfigs, flags, projects, webhookDeliveries, webhooks } from "@/db/schema";
+import { authorize } from "../auth";
 import type { AppEnv } from "../env";
 import { ApiError } from "../errors";
 import { formatProject } from "../format";
@@ -81,6 +82,7 @@ export function registerProjects(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(createProject, async (c) => {
+    authorize(c, "projects.manage");
     const body = c.req.valid("json");
     const now = new Date();
     const project = { id: newId("proj"), sandboxId: c.var.auth.sandboxId, key: body.key, name: body.name, createdAt: now, updatedAt: now };
@@ -102,6 +104,7 @@ export function registerProjects(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(updateProject, async (c) => {
+    authorize(c, "projects.manage");
     const project = await findProject(c.var.auth.sandboxId, c.req.valid("param").project);
     const body = c.req.valid("json");
     if (body.name === undefined) return c.json(formatProject(project), 200);
@@ -111,6 +114,7 @@ export function registerProjects(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(deleteProject, async (c) => {
+    authorize(c, "projects.manage");
     const project = await findProject(c.var.auth.sandboxId, c.req.valid("param").project);
     const db = getDb();
     const flagIds = db.select({ id: flags.id }).from(flags).where(eq(flags.projectId, project.id));

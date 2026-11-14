@@ -1,8 +1,9 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { and, eq, isNull, ne } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { apiKeys } from "@/db/schema";
-import { generateKeySecret } from "../auth";
+import { apiKeys, events } from "@/db/schema";
+import { diffOf, newEvent } from "@/webhooks/events";
+import { authorize, generateKeySecret } from "../auth";
 import type { AppEnv } from "../env";
 import { ApiError } from "../errors";
 import { formatApiKey } from "../format";
@@ -25,7 +26,11 @@ const createKey = createRoute({
       required: true,
       content: {
         "application/json": {
-          schema: z.strictObject({ type: z.enum(["server", "client"]), name: z.string().max(100).optional() }),
+          schema: z.strictObject({
+            type: z.enum(["server", "client"]),
+            name: z.string().max(100).optional(),
+            role: z.enum(["admin", "editor", "viewer"]).optional(),
+          }),
         },
       },
     },
@@ -42,6 +47,7 @@ const revokeKey = createRoute({
 
 export function registerApiKeys(app: OpenAPIHono<AppEnv>) {
   app.openapi(listKeys, async (c) => {
+    authorize(c, "api_keys.manage");
     const page = paginate(apiKeys, "newest", c.req.valid("query"), (k: typeof apiKeys.$inferSelect) => ({ t: k.createdAt.getTime(), id: k.id }));
     const rows = await getDb()
       .select()
@@ -53,23 +59,31 @@ export function registerApiKeys(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(createKey, async (c) => {
+    authorize(c, "api_keys.manage");
     const body = c.req.valid("json");
+    if (body.type === "client" && body.role !== undefined) {
+      throw new ApiError("validation_error", "role_not_allowed", "Client keys can't have a role. Leave out role, or create a server key.", "role");
+    }
     const { secret, prefix, secretHash } = await generateKeySecret(body.type);
     const row = {
       id: newId("key"),
       sandboxId: c.var.auth.sandboxId,
       name: body.name ?? null,
       type: body.type,
+      role: body.type === "server" ? (body.role ?? "admin") : null,
       prefix,
       secretHash,
       createdAt: new Date(),
       revokedAt: null,
     };
-    await getDb().insert(apiKeys).values(row);
+    const event = newEvent(c.var.auth, { projectId: null, type: "api_key.created", diff: { before: null, after: formatApiKey(row) } });
+    const db = getDb();
+    await db.batch([db.insert(apiKeys).values(row), db.insert(events).values(event)]);
     return c.json({ ...formatApiKey(row), secret }, 201);
   });
 
   app.openapi(revokeKey, async (c) => {
+    authorize(c, "api_keys.manage");
     const { api_key } = c.req.valid("param");
     const db = getDb();
     const [key] = await db
@@ -91,7 +105,10 @@ export function registerApiKeys(app: OpenAPIHono<AppEnv>) {
     }
 
     const revokedAt = new Date();
-    await db.update(apiKeys).set({ revokedAt }).where(eq(apiKeys.id, key.id));
-    return c.json(formatApiKey({ ...key, revokedAt }), 200);
+    const revoked = { ...key, revokedAt };
+    const diff = diffOf(formatApiKey(key), formatApiKey(revoked));
+    const event = newEvent(c.var.auth, { projectId: null, type: "api_key.revoked", diff: { before: { id: key.id, ...diff!.before }, after: { id: key.id, ...diff!.after } } });
+    await db.batch([db.update(apiKeys).set({ revokedAt }).where(eq(apiKeys.id, key.id)), db.insert(events).values(event)]);
+    return c.json(formatApiKey(revoked), 200);
   });
 }

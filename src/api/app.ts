@@ -8,6 +8,10 @@ import { newId } from "./ids";
 import { idempotency } from "./idempotency";
 import { rateLimit } from "./rate-limit";
 import { registerApiKeys } from "./routes/api-keys";
+import { registerAuditLog } from "./routes/audit-log";
+import { registerInvitations } from "./routes/invitations";
+import { registerMembers } from "./routes/members";
+import { registerOrganization } from "./routes/organization";
 import { registerEnvironments } from "./routes/environments";
 import { registerEvaluate } from "./routes/evaluate";
 import { registerEvents } from "./routes/events";
@@ -69,6 +73,9 @@ export function createApp() {
 
   registerHealth(app);
   registerSandbox(app);
+  registerOrganization(app);
+  registerMembers(app);
+  registerInvitations(app);
   registerApiKeys(app);
   registerProjects(app);
   registerEnvironments(app);
@@ -77,6 +84,7 @@ export function createApp() {
   registerEvaluate(app);
   registerWebhooks(app);
   registerEvents(app);
+  registerAuditLog(app);
 
   app.notFound((c) =>
     errorResponse(
