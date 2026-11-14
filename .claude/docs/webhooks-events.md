@@ -2,11 +2,14 @@
 
 ## Audit events
 
-Every change to a flag or a flag config writes an event row in the **same
+Every change to a flag, a flag config, environment protection, the organization,
+a member, an invitation, or an API key writes an event row in the **same
 `db.batch`** as the change, so the log can't miss a write or record one that
 failed. The helpers are in `src/webhooks/events.ts`:
 
-- `newEvent({ projectId, type, flagId, environmentId, actorKeyId, diff })` builds the row.
+- `newEvent(c.var.auth, { projectId, type, flagId, environmentId, diff })` builds
+  the row, with the organization and the actor (`actor_type`, `actor_id`,
+  `actor_name`) taken from the request. `projectId` is null for org-wide events.
 - `diffOf(before, after)` compares two **formatted** resources (the API's
   snake_case shapes, from `formatFlag` or `formatFlagConfig`) and returns only
   the fields that changed, ignoring `updated_at`. It returns `null` when nothing
@@ -21,9 +24,17 @@ failed. The helpers are in `src/webhooks/events.ts`:
 | `POST .../unarchive` | `flag.updated` (the spec has no `flag.unarchived`) | `archived`, `archived_at` |
 | `PUT .../environments/{env}` and `.../toggle` | `flag.config.updated`, with `environment_id` | changed config fields |
 
+Org-wide events (`organization.updated`, `member.*`, `invitation.*`,
+`api_key.*`) have no project. `environment.protection.updated` has one. Only
+`flag.*` events go to webhooks; `publish()` drops the rest.
+
 Archiving an archived flag, or a PATCH or PUT that changes nothing, records no event.
-Project, environment, and API key changes aren't events; the spec's `EventType`
-only covers flags. `actor_key_id` is the API key that made the request.
+Project and environment create, rename, and delete aren't events.
+`actor_key_id` is still set when an API key made the change, for older clients.
+
+`GET /v1/audit-log` lists every event in the organization. It finds rows by
+`sandbox_id`, and falls back to `project_id` for rows written before that column
+existed.
 
 `webhook.test` events are stored too, because a delivery points at an event,
 but `GET /v1/projects/{project}/events` always filters them out.

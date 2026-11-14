@@ -1,8 +1,9 @@
 import { and, eq } from "drizzle-orm";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
+import { can, checkConfigChange, minimumRole, type Action } from "@/auth/permissions";
 import { getDb } from "@/db/client";
 import { apiKeys, sandboxes } from "@/db/schema";
-import type { AppEnv } from "./env";
+import type { AppEnv, Auth } from "./env";
 import { ApiError } from "./errors";
 import { randomString, sha256Hex } from "./ids";
 
@@ -44,13 +45,51 @@ export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (row.key.revokedAt) {
     throw new ApiError("authentication_error", "revoked_api_key", "This API key was revoked. Use another key or create a new one.");
   }
-  if (row.sandbox.expiresAt.getTime() <= Date.now()) {
+  if (!row.sandbox.claimedAt && row.sandbox.expiresAt.getTime() <= Date.now()) {
     throw new ApiError("authentication_error", "sandbox_expired", "This key's sandbox has expired. Create a new sandbox with POST /v1/sandbox.");
   }
   if (row.key.type === "client" && !CLIENT_KEY_ROUTES.has(route)) {
     throw new ApiError("permission_error", "client_key_not_allowed", "Client keys can only evaluate flags. Use a server key for this request.");
   }
 
-  c.set("auth", { sandboxId: row.sandbox.id, keyId: row.key.id, keyType: row.key.type });
+  c.set("auth", {
+    sandboxId: row.sandbox.id,
+    keyId: row.key.id,
+    keyType: row.key.type,
+    role: keyRole(row.key),
+    actor: { type: "api_key", id: row.key.id, name: row.key.name },
+  });
   await next();
 };
+
+/** A key's role. Server keys written before roles existed are admin keys. */
+export function keyRole(key: { type: "server" | "client"; role: "admin" | "editor" | "viewer" | null }) {
+  return key.type === "server" ? (key.role ?? "admin") : null;
+}
+
+function roleError(action: Action): never {
+  const needed = minimumRole(action);
+  const what = needed === "owner" ? "Only an owner can do this, in the dashboard." : `This needs the ${needed} role or higher.`;
+  throw new ApiError("permission_error", "insufficient_role", `This API key's role isn't allowed to do this. ${what}`);
+}
+
+/** Throws a 403 `insufficient_role` unless the request's key can take the action. */
+export function authorize(c: Context<AppEnv>, action: Action): Auth {
+  const auth = c.var.auth;
+  if (!auth.role || !can(auth.role, action)) roleError(action);
+  return auth;
+}
+
+/** Throws a 403 unless the request's key can change flag configs in this environment. */
+export function authorizeConfigChange(c: Context<AppEnv>, env: { key: string; protected: boolean; allowedRoles: ("admin" | "editor")[] }) {
+  const role = c.var.auth.role;
+  const result = role ? checkConfigChange(role, env) : "role";
+  if (result === "role") roleError("configs.write");
+  if (result === "protected") {
+    throw new ApiError(
+      "permission_error",
+      "environment_protected",
+      `The ${env.key} environment is protected. Only owners${env.allowedRoles.length ? ` and ${env.allowedRoles.join(" or ")} roles` : ""} can change its flag configs.`,
+    );
+  }
+}

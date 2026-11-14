@@ -20,11 +20,81 @@ export type Rule = {
   rollout: Rollout | null;
 };
 
-export const sandboxes = sqliteTable("sandboxes", {
-  id: text("id").primaryKey(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
-});
+export type Role = "owner" | "admin" | "editor" | "viewer";
+export type KeyRole = Exclude<Role, "owner">;
+export type ActorType = "user" | "api_key";
+
+// The organization table. It's still called `sandboxes` (and children still
+// point at it with `sandbox_id`) because previews and production share one
+// database, and renaming would break the deployed code mid-migration. A sandbox
+// is an organization with `claimed_at` null. `expires_at` only applies while it's
+// unclaimed. See .claude/docs/phase-2-accounts.md.
+export const sandboxes = sqliteTable(
+  "sandboxes",
+  {
+    id: text("id").primaryKey(),
+    // Null only on rows written by pre-Phase 2 code; format.ts derives one.
+    slug: text("slug"),
+    name: text("name").notNull().default("Sandbox"),
+    claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    // Phase 2 code keeps this in step with updates; older rows fall back to created_at.
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [uniqueIndex("sandboxes_slug").on(t.slug)],
+);
+export const organizations = sandboxes;
+
+// Shaped like Better Auth's user model, so the auth step can point Better Auth
+// at this table instead of creating its own.
+export const users = sqliteTable(
+  "users",
+  {
+    id: text("id").primaryKey(),
+    name: text("name"),
+    email: text("email").notNull(),
+    emailVerified: integer("email_verified", { mode: "boolean" }).notNull().default(false),
+    image: text("image"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [uniqueIndex("users_email").on(t.email)],
+);
+
+export const members = sqliteTable(
+  "members",
+  {
+    id: text("id").primaryKey(),
+    sandboxId: text("sandbox_id").notNull(),
+    userId: text("user_id").notNull(),
+    role: text("role", { enum: ["owner", "admin", "editor", "viewer"] }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [uniqueIndex("members_sandbox_user").on(t.sandboxId, t.userId), index("members_sandbox_created").on(t.sandboxId, t.createdAt)],
+);
+
+// An invitation's status is worked out from its timestamps (see format.ts).
+export const invitations = sqliteTable(
+  "invitations",
+  {
+    id: text("id").primaryKey(),
+    sandboxId: text("sandbox_id").notNull(),
+    email: text("email").notNull(),
+    role: text("role", { enum: ["admin", "editor", "viewer"] }).notNull(),
+    // SHA-256 of the token in the emailed link. The token itself is never stored.
+    tokenHash: text("token_hash").notNull(),
+    inviterType: text("inviter_type", { enum: ["user", "api_key"] }).notNull(),
+    inviterId: text("inviter_id").notNull(),
+    inviterName: text("inviter_name"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    acceptedAt: integer("accepted_at", { mode: "timestamp_ms" }),
+    revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [uniqueIndex("invitations_token_hash").on(t.tokenHash), index("invitations_sandbox_created").on(t.sandboxId, t.createdAt)],
+);
 
 export const apiKeys = sqliteTable(
   "api_keys",
@@ -33,6 +103,9 @@ export const apiKeys = sqliteTable(
     sandboxId: text("sandbox_id").notNull(),
     name: text("name"),
     type: text("type", { enum: ["server", "client"] }).notNull(),
+    // Server keys only. Null on server keys written by pre-Phase 2 code, which
+    // means admin.
+    role: text("role", { enum: ["admin", "editor", "viewer"] }),
     prefix: text("prefix").notNull(),
     // SHA-256 of the secret. The secret itself is never stored.
     secretHash: text("secret_hash").notNull(),
@@ -62,6 +135,8 @@ export const environments = sqliteTable(
     projectId: text("project_id").notNull(),
     key: text("key").notNull(),
     name: text("name").notNull(),
+    protected: integer("protected", { mode: "boolean" }).notNull().default(false),
+    allowedRoles: text("allowed_roles", { mode: "json" }).$type<("admin" | "editor")[]>().notNull().default([]),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
@@ -128,26 +203,49 @@ export const idempotencyKeys = sqliteTable(
   (t) => [primaryKey({ columns: [t.scope, t.key] }), index("idempotency_keys_created").on(t.createdAt)],
 );
 
+export const EVENT_TYPES = [
+  "flag.created",
+  "flag.updated",
+  "flag.archived",
+  "flag.config.updated",
+  "environment.protection.updated",
+  "organization.updated",
+  "organization.claimed",
+  "member.added",
+  "member.updated",
+  "member.removed",
+  "invitation.created",
+  "invitation.revoked",
+  "api_key.created",
+  "api_key.revoked",
+  "webhook.test",
+] as const;
+
 // The audit log. `webhook.test` events are stored too (deliveries point at
-// them) but never listed.
+// them) but never listed. `sandbox_id` and the actor columns are null on rows
+// written by pre-Phase 2 code; the audit log and format.ts handle that.
 export const events = sqliteTable(
   "events",
   {
     id: text("id").primaryKey(),
-    projectId: text("project_id").notNull(),
-    type: text("type", { enum: ["flag.created", "flag.updated", "flag.archived", "flag.config.updated", "webhook.test"] }).notNull(),
+    sandboxId: text("sandbox_id"),
+    projectId: text("project_id"),
+    type: text("type", { enum: EVENT_TYPES }).notNull(),
     flagId: text("flag_id"),
     environmentId: text("environment_id"),
+    actorType: text("actor_type", { enum: ["user", "api_key"] }),
+    actorId: text("actor_id"),
+    actorName: text("actor_name"),
     actorKeyId: text("actor_key_id"),
     diff: text("diff", { mode: "json" }).$type<EventDiff>().notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
-  (t) => [index("events_project_created").on(t.projectId, t.createdAt)],
+  (t) => [index("events_project_created").on(t.projectId, t.createdAt), index("events_sandbox_created").on(t.sandboxId, t.createdAt)],
 );
 
 export type EventDiff = { before: Record<string, unknown> | null; after: Record<string, unknown> | null };
 export type EventType = (typeof events.$inferSelect)["type"];
-export type SubscribableEventType = Exclude<EventType, "webhook.test">;
+export type SubscribableEventType = "flag.created" | "flag.updated" | "flag.archived" | "flag.config.updated";
 
 export const webhooks = sqliteTable(
   "webhooks",

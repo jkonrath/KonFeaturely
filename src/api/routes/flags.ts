@@ -3,6 +3,7 @@ import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { environments, events, flagConfigs, flags, type Variation } from "@/db/schema";
 import { diffOf, newEvent, publish } from "@/webhooks/events";
+import { authorize } from "../auth";
 import type { AppEnv } from "../env";
 import { ApiError } from "../errors";
 import { checkVariations, initialConfig, variationsUsedBy } from "../flag-rules";
@@ -123,6 +124,7 @@ export function registerFlags(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(createFlag, async (c) => {
+    authorize(c, "flags.write");
     const project = await findProject(c.var.auth.sandboxId, c.req.valid("param").project);
     const body = c.req.valid("json");
     const variations = checkVariations(body.type, body.variations as Variation[] | undefined);
@@ -143,11 +145,10 @@ export function registerFlags(app: OpenAPIHono<AppEnv>) {
     const db = getDb();
     const envs = await db.select({ id: environments.id }).from(environments).where(eq(environments.projectId, project.id));
     const configs = envs.map((e) => initialConfig(flag.id, e.id, variations, now));
-    const event = newEvent({
+    const event = newEvent(c.var.auth, {
       projectId: project.id,
       type: "flag.created",
       flagId: flag.id,
-      actorKeyId: c.var.auth.keyId,
       diff: { before: null, after: formatFlag(flag) },
     });
     try {
@@ -173,6 +174,7 @@ export function registerFlags(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(updateFlag, async (c) => {
+    authorize(c, "flags.write");
     const params = c.req.valid("param");
     const project = await findProject(c.var.auth.sandboxId, params.project);
     const flag = await findFlag(project.id, params.flag);
@@ -206,7 +208,7 @@ export function registerFlags(app: OpenAPIHono<AppEnv>) {
     };
     const diff = diffOf(formatFlag(flag), formatFlag(updated));
     if (!diff) return c.json(formatFlag(flag), 200);
-    const event = newEvent({ projectId: project.id, type: "flag.updated", flagId: flag.id, actorKeyId: c.var.auth.keyId, diff });
+    const event = newEvent(c.var.auth, { projectId: project.id, type: "flag.updated", flagId: flag.id, diff });
     await db.batch([
       db
         .update(flags)
@@ -219,6 +221,7 @@ export function registerFlags(app: OpenAPIHono<AppEnv>) {
   });
 
   const setArchived = (archive: boolean) => async (c: Parameters<Parameters<typeof app.openapi<typeof archiveFlag>>[1]>[0]) => {
+    authorize(c, "flags.write");
     const params = c.req.valid("param");
     const project = await findProject(c.var.auth.sandboxId, params.project);
     const flag = await findFlag(project.id, params.flag);
@@ -226,11 +229,10 @@ export function registerFlags(app: OpenAPIHono<AppEnv>) {
     const now = new Date();
     const updated = { ...flag, archivedAt: archive ? now : null, updatedAt: now };
     // Unarchiving is a flag.updated event; the spec has no flag.unarchived.
-    const event = newEvent({
+    const event = newEvent(c.var.auth, {
       projectId: project.id,
       type: archive ? "flag.archived" : "flag.updated",
       flagId: flag.id,
-      actorKeyId: c.var.auth.keyId,
       diff: diffOf(formatFlag(flag), formatFlag(updated))!,
     });
     const db = getDb();

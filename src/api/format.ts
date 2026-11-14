@@ -1,4 +1,5 @@
-import type { apiKeys, environments, events, flagConfigs, flags, projects, sandboxes, webhookDeliveries, webhooks } from "@/db/schema";
+import type { apiKeys, environments, events, flagConfigs, flags, invitations, members, projects, sandboxes, users, webhookDeliveries, webhooks } from "@/db/schema";
+import { keyRole } from "./auth";
 import { iso } from "./time";
 
 // Database rows -> the response shapes in openapi/konfeaturely.yaml.
@@ -6,16 +7,54 @@ import { iso } from "./time";
 export const formatSandbox = (s: typeof sandboxes.$inferSelect) => ({
   id: s.id,
   created_at: iso(s.createdAt),
-  expires_at: iso(s.expiresAt),
+  expires_at: s.claimedAt ? null : iso(s.expiresAt),
+});
+
+/** The slug a sandbox gets when it's created. */
+export const defaultSlug = (id: string) => `sandbox-${id.slice(id.indexOf("_") + 1).toLowerCase()}`;
+
+export const formatOrganization = (o: typeof sandboxes.$inferSelect) => ({
+  id: o.id,
+  slug: o.slug ?? defaultSlug(o.id),
+  name: o.name,
+  claimed: o.claimedAt !== null,
+  claimed_at: iso(o.claimedAt),
+  expires_at: o.claimedAt ? null : iso(o.expiresAt),
+  created_at: iso(o.createdAt),
+  updated_at: iso(o.updatedAt ?? o.createdAt),
+});
+
+export const formatMember = (m: typeof members.$inferSelect, u: typeof users.$inferSelect) => ({
+  id: m.id,
+  user: { id: u.id, email: u.email, name: u.name },
+  role: m.role,
+  created_at: iso(m.createdAt),
+  updated_at: iso(m.updatedAt),
+});
+
+export function invitationStatus(i: typeof invitations.$inferSelect, now = Date.now()) {
+  if (i.acceptedAt) return "accepted" as const;
+  if (i.revokedAt) return "revoked" as const;
+  return i.expiresAt.getTime() <= now ? ("expired" as const) : ("pending" as const);
+}
+
+export const formatInvitation = (i: typeof invitations.$inferSelect) => ({
+  id: i.id,
+  email: i.email,
+  role: i.role,
+  status: invitationStatus(i),
+  invited_by: { type: i.inviterType, id: i.inviterId, name: i.inviterName },
+  created_at: iso(i.createdAt),
+  expires_at: iso(i.expiresAt),
+  accepted_at: iso(i.acceptedAt),
+  revoked_at: iso(i.revokedAt),
 });
 
 export const formatApiKey = (k: typeof apiKeys.$inferSelect) => ({
   id: k.id,
   name: k.name,
   type: k.type,
-  // Roles arrive with Phase 2's permissions step. Until then every server key can
-  // do everything, which is the admin role.
-  role: k.type === "server" ? ("admin" as const) : null,
+  role: keyRole(k),
   prefix: k.prefix,
   created_at: iso(k.createdAt),
   revoked_at: iso(k.revokedAt),
@@ -34,8 +73,7 @@ export const formatEnvironment = (e: typeof environments.$inferSelect) => ({
   project_id: e.projectId,
   key: e.key,
   name: e.name,
-  // Environment protection arrives in a later Phase 2 step; nothing is protected yet.
-  protection: { enabled: false, allowed_roles: [] as string[] },
+  protection: { enabled: e.protected, allowed_roles: e.protected ? e.allowedRoles : [] },
   created_at: iso(e.createdAt),
   updated_at: iso(e.updatedAt),
 });
@@ -72,9 +110,8 @@ export const formatEvent = (e: typeof events.$inferSelect) => ({
   project_id: e.projectId,
   flag_id: e.flagId,
   environment_id: e.environmentId,
-  // Every change so far comes from an API key. Dashboard users arrive with Phase 2's
-  // auth step, along with the key's name here.
-  actor: { type: "api_key" as const, id: e.actorKeyId, name: null },
+  // Rows written before Phase 2 have no actor columns; their actor is their key.
+  actor: e.actorType ? { type: e.actorType, id: e.actorId, name: e.actorName } : { type: "api_key" as const, id: e.actorKeyId, name: null },
   actor_key_id: e.actorKeyId,
   diff: e.diff,
   created_at: iso(e.createdAt),

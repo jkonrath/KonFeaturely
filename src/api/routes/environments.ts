@@ -1,7 +1,9 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { and, count, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { environments, flagConfigs, flags } from "@/db/schema";
+import { environments, events, flagConfigs, flags } from "@/db/schema";
+import { newEvent } from "@/webhooks/events";
+import { authorize } from "../auth";
 import type { AppEnv } from "../env";
 import { ApiError } from "../errors";
 import { initialConfig } from "../flag-rules";
@@ -55,6 +57,23 @@ const deleteEnvironment = createRoute({
   responses: { 204: { description: "The environment was deleted." } },
 });
 
+const setProtection = createRoute({
+  method: "put",
+  path: "/v1/projects/{project}/environments/{environment}/protection",
+  request: {
+    params: EnvironmentParams,
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z.strictObject({ enabled: z.boolean(), allowed_roles: z.array(z.enum(["admin", "editor"])) }),
+        },
+      },
+    },
+  },
+  responses: { 200: ok("The environment with its new protection.") },
+});
+
 export function registerEnvironments(app: OpenAPIHono<AppEnv>) {
   app.openapi(listEnvironments, async (c) => {
     const project = await findProject(c.var.auth.sandboxId, c.req.valid("param").project);
@@ -69,10 +88,11 @@ export function registerEnvironments(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(createEnvironment, async (c) => {
+    authorize(c, "environments.manage");
     const project = await findProject(c.var.auth.sandboxId, c.req.valid("param").project);
     const body = c.req.valid("json");
     const now = new Date();
-    const env = { id: newId("env"), projectId: project.id, key: body.key, name: body.name, createdAt: now, updatedAt: now };
+    const env = { id: newId("env"), projectId: project.id, key: body.key, name: body.name, protected: false, allowedRoles: [], createdAt: now, updatedAt: now };
     const db = getDb();
     const projectFlags = await db.select().from(flags).where(eq(flags.projectId, project.id));
     const configs = projectFlags.map((f) => initialConfig(f.id, env.id, f.variations, now));
@@ -94,6 +114,7 @@ export function registerEnvironments(app: OpenAPIHono<AppEnv>) {
   });
 
   app.openapi(updateEnvironment, async (c) => {
+    authorize(c, "environments.manage");
     const params = c.req.valid("param");
     const project = await findProject(c.var.auth.sandboxId, params.project);
     const env = await findEnvironment(project.id, params.environment);
@@ -104,7 +125,33 @@ export function registerEnvironments(app: OpenAPIHono<AppEnv>) {
     return c.json(formatEnvironment(updated), 200);
   });
 
+  app.openapi(setProtection, async (c) => {
+    authorize(c, "environments.protect");
+    const params = c.req.valid("param");
+    const project = await findProject(c.var.auth.sandboxId, params.project);
+    const env = await findEnvironment(project.id, params.environment);
+    const body = c.req.valid("json");
+    const allowedRoles = body.enabled ? [...new Set(body.allowed_roles)] : [];
+    const updated = { ...env, protected: body.enabled, allowedRoles, updatedAt: new Date() };
+    const before = formatEnvironment(env).protection;
+    const after = formatEnvironment(updated).protection;
+    if (JSON.stringify(before) === JSON.stringify(after)) return c.json(formatEnvironment(env), 200);
+    const event = newEvent(c.var.auth, {
+      projectId: project.id,
+      type: "environment.protection.updated",
+      environmentId: env.id,
+      diff: { before: { protection: before }, after: { protection: after } },
+    });
+    const db = getDb();
+    await db.batch([
+      db.update(environments).set({ protected: updated.protected, allowedRoles, updatedAt: updated.updatedAt }).where(eq(environments.id, env.id)),
+      db.insert(events).values(event),
+    ]);
+    return c.json(formatEnvironment(updated), 200);
+  });
+
   app.openapi(deleteEnvironment, async (c) => {
+    authorize(c, "environments.manage");
     const params = c.req.valid("param");
     const project = await findProject(c.var.auth.sandboxId, params.project);
     const env = await findEnvironment(project.id, params.environment);

@@ -1,7 +1,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { and, eq, gt, ne } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { events } from "@/db/schema";
+import { EVENT_TYPES, events } from "@/db/schema";
 import type { AppEnv } from "../env";
 import { formatEvent } from "../format";
 import { paginate, paginationQuery } from "../pagination";
@@ -15,7 +15,7 @@ const listEvents = createRoute({
     params: z.object({ project: z.string() }),
     query: z.object({
       ...paginationQuery,
-      type: z.enum(["flag.created", "flag.updated", "flag.archived", "flag.config.updated", "webhook.test"]).optional(),
+      type: z.enum(EVENT_TYPES).optional(),
       flag: z.string().optional(),
       created_after: z.iso.datetime({ offset: true }).optional(),
     }),
