@@ -6,6 +6,7 @@ export const API_VERSION = "1.0.0";
 const HealthSchema = z.object({
   status: z.literal("ok"),
   version: z.string(),
+  commit: z.string().nullable(),
 });
 
 const route = createRoute({
@@ -20,5 +21,5 @@ const route = createRoute({
 });
 
 export function registerHealth(app: OpenAPIHono<AppEnv>) {
-  app.openapi(route, (c) => c.json({ status: "ok" as const, version: API_VERSION }, 200));
+  app.openapi(route, (c) => c.json({ status: "ok" as const, version: API_VERSION, commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null }, 200));
 }

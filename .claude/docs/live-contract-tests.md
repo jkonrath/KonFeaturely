@@ -14,12 +14,21 @@ through the same `checkResponse()` contract check as the in-process tests
   excludes `tests/live`.
 - **Locally:** `npm run build && npx next start`, then point it at
   `http://localhost:3000`.
-- **In CI:** `.github/workflows/live-contract.yml` runs on every successful
-  Vercel deployment (Vercel posts a GitHub `deployment_status`), checking out the
-  deployed commit and testing the deployment's URL. It can also be run by hand
-  from the Actions tab with any URL. Claude's cloud containers can't reach
-  `*.vercel.app`, so this workflow is how agents learn whether a deploy works:
-  read its result on the PR's commit.
+- **In CI:** `.github/workflows/live-contract.yml` runs after every production
+  deploy. Vercel reports deploys to GitHub as commit statuses (context
+  `Vercel`), not GitHub deployments, so the workflow listens for `status`
+  events. When a commit on `main` gets a successful Vercel status, the workflow
+  polls production's `/v1/health` until its `commit` field (from Vercel's
+  `VERCEL_GIT_COMMIT_SHA`) matches, then runs the suite. Previews aren't tested
+  automatically, because the status doesn't carry the preview URL. Run the
+  workflow by hand from the Actions tab with a preview URL to test one.
+- **Checking a deploy:** Claude's cloud containers can't reach `*.vercel.app`,
+  so read this workflow's result on the merge commit to learn whether
+  production works.
+- **Gotcha:** a workflow first tried `deployment_status`, which never fired,
+  because this Vercel project doesn't create GitHub deployments. Also,
+  `status` and `deployment_status` workflows only run from the copy of the
+  workflow file on `main`, so a PR can't test changes to the workflow itself.
 - **State:** the suite creates its own sandbox, so it needs no secrets. Each run
   leaves an empty sandbox behind (projects it creates are deleted) until sandbox
   cleanup exists.

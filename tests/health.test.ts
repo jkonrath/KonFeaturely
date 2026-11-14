@@ -8,7 +8,7 @@ describe("GET /v1/health", () => {
     const res = await app.request("/v1/health");
     expect(res.status).toBe(200);
     expect(await checkResponse("/v1/health", "get", res.clone())).toEqual([]);
-    expect(await res.json()).toEqual({ status: "ok", version: "1.0.0" });
+    expect(await res.json()).toEqual({ status: "ok", version: "1.0.0", commit: null });
   });
 
   it("sends a request ID header", async () => {
