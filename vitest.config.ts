@@ -7,6 +7,7 @@ export default defineConfig({
   },
   test: {
     include: ["tests/**/*.test.ts"],
+    exclude: ["tests/live/**", "node_modules/**"],
     setupFiles: ["tests/setup.ts"],
   },
 });

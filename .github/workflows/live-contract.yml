@@ -1,0 +1,36 @@
+name: Live contract tests
+
+# Runs tests/live against a deployed API and checks every response against
+# openapi/konfeaturely.yaml. Vercel reports each finished deploy (preview and
+# production) to GitHub as a deployment status, which starts this workflow.
+# You can also run it by hand from the Actions tab with any URL.
+
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: The API to test, such as https://konfeaturely.vercel.app
+        required: true
+        default: https://konfeaturely.vercel.app
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    if: github.event_name == 'workflow_dispatch' || github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    env:
+      KONFEATURELY_BASE_URL: ${{ inputs.base_url || github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.deployment.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: echo "Testing $KONFEATURELY_BASE_URL"
+      - run: npm run test:live
