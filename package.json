@@ -33,6 +33,7 @@
     "@hono/zod-openapi": "^1.6.3",
     "@libsql/client": "^0.18.0",
     "@vercel/functions": "^2.2.13",
+    "better-auth": "^1.7.14",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.18",
     "next": "^16.4.6",

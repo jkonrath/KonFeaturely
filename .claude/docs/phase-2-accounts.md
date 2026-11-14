@@ -15,9 +15,10 @@ Each step is its own PR, and Jon reviews each one before the next starts.
 2. **Data model, permissions, and the API** (done): the tables below, the
    permissions module in `src/auth/permissions.ts`, role checks on every endpoint,
    and every new endpoint, working with API keys.
-3. **Auth**: Better Auth with Drizzle (pointed at our `users` table), email
+3. **Auth** (done): Better Auth with Drizzle (pointed at our `users` table), email
    through Resend, sign-up that claims a sandbox, and the page that accepts an
-   invitation. Open question for Jon: sign in with an email link, GitHub, or both.
+   invitation. Jon chose both sign-in methods: email link and GitHub. See
+   [auth.md](auth.md).
 4. **Dashboard** pages: flags, flag detail with the rules and rollout editor,
    environments and protection, API keys, webhooks, members, audit log, settings.
    The dashboard checks permissions with the same `can()` the API uses.

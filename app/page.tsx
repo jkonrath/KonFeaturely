@@ -9,6 +9,9 @@ export default function Home() {
       <p>
         Check that it&apos;s up: <a href="/v1/health">/v1/health</a>
       </p>
+      <p>
+        <a href="/sign-in">Sign in</a> to claim a sandbox or manage an organization.
+      </p>
     </main>
   );
 }
