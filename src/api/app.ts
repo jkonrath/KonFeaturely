@@ -10,11 +10,14 @@ import { rateLimit } from "./rate-limit";
 import { registerApiKeys } from "./routes/api-keys";
 import { registerEnvironments } from "./routes/environments";
 import { registerEvaluate } from "./routes/evaluate";
+import { registerEvents } from "./routes/events";
 import { registerFlagConfigs } from "./routes/flag-configs";
 import { registerFlags } from "./routes/flags";
 import { registerHealth } from "./routes/health";
 import { registerProjects } from "./routes/projects";
 import { registerSandbox } from "./routes/sandbox";
+import { registerWebhooks } from "./routes/webhooks";
+import { sweepDueDeliveries } from "@/webhooks/deliver";
 
 export type { AppEnv };
 
@@ -58,6 +61,11 @@ export function createApp() {
     c.header("X-Request-Id", requestId);
   });
   app.use("/v1/*", authenticate, rateLimit, idempotency);
+  // Webhook retries ride on API traffic; see src/webhooks/deliver.ts.
+  app.use("/v1/*", async (c, next) => {
+    await next();
+    if (c.get("auth")) sweepDueDeliveries();
+  });
 
   registerHealth(app);
   registerSandbox(app);
@@ -67,6 +75,8 @@ export function createApp() {
   registerFlags(app);
   registerFlagConfigs(app);
   registerEvaluate(app);
+  registerWebhooks(app);
+  registerEvents(app);
 
   app.notFound((c) =>
     errorResponse(

@@ -11,8 +11,11 @@ delete process.env.TURSO_AUTH_TOKEN;
 
 const { migrate } = await import("drizzle-orm/libsql/migrator");
 const { getDb } = await import("@/db/client");
+const { flushBackground } = await import("@/api/background");
 await migrate(getDb(), { migrationsFolder: "drizzle" });
 
-afterAll(() => {
+// Let background work (webhook deliveries) finish before the database goes away.
+afterAll(async () => {
+  await flushBackground();
   for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(file + suffix, { force: true });
 });

@@ -127,3 +127,60 @@ export const idempotencyKeys = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.scope, t.key] }), index("idempotency_keys_created").on(t.createdAt)],
 );
+
+// The audit log. `webhook.test` events are stored too (deliveries point at
+// them) but never listed.
+export const events = sqliteTable(
+  "events",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id").notNull(),
+    type: text("type", { enum: ["flag.created", "flag.updated", "flag.archived", "flag.config.updated", "webhook.test"] }).notNull(),
+    flagId: text("flag_id"),
+    environmentId: text("environment_id"),
+    actorKeyId: text("actor_key_id"),
+    diff: text("diff", { mode: "json" }).$type<EventDiff>().notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("events_project_created").on(t.projectId, t.createdAt)],
+);
+
+export type EventDiff = { before: Record<string, unknown> | null; after: Record<string, unknown> | null };
+export type EventType = (typeof events.$inferSelect)["type"];
+export type SubscribableEventType = Exclude<EventType, "webhook.test">;
+
+export const webhooks = sqliteTable(
+  "webhooks",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id").notNull(),
+    url: text("url").notNull(),
+    description: text("description"),
+    events: text("events", { mode: "json" }).$type<SubscribableEventType[]>().notNull(),
+    secret: text("secret").notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("webhooks_project").on(t.projectId)],
+);
+
+export const webhookDeliveries = sqliteTable(
+  "webhook_deliveries",
+  {
+    id: text("id").primaryKey(),
+    webhookId: text("webhook_id").notNull(),
+    eventId: text("event_id").notNull(),
+    eventType: text("event_type").$type<EventType>().notNull(),
+    status: text("status", { enum: ["pending", "succeeded", "failed"] }).notNull(),
+    attempts: integer("attempts").notNull(),
+    responseCode: integer("response_code"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    lastAttemptAt: integer("last_attempt_at", { mode: "timestamp_ms" }),
+    nextAttemptAt: integer("next_attempt_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [
+    index("webhook_deliveries_webhook_created").on(t.webhookId, t.createdAt),
+    index("webhook_deliveries_due").on(t.status, t.nextAttemptAt),
+  ],
+);

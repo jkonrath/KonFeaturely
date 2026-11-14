@@ -1864,9 +1864,11 @@ webhooks:
         KonFeaturely sends a `POST` like this to your endpoint for every event it
         subscribes to. Respond with any `2xx` status within 10 seconds to acknowledge it.
 
-        Any other response, or a timeout, is retried up to 5 attempts in all, after
-        1 minute, 5 minutes, 30 minutes, and 2 hours. After the last attempt fails, the
-        delivery is marked `failed`, and you can retry it by hand.
+        Any other response, including a redirect, or a timeout is retried up to 5
+        attempts in all, after 1 minute, 5 minutes, 30 minutes, and 2 hours. Retry times
+        are approximate. After the last attempt fails, the delivery is marked `failed`,
+        and you can retry it by hand. If you disable an endpoint, its pending
+        deliveries are marked `failed` instead of sent.
 
         ### Verifying the signature
 
@@ -1895,6 +1897,13 @@ webhooks:
           schema:
             type: string
           example: whd_9Tc3Hw7KmPz2
+        - name: X-KonFeaturely-Event
+          in: header
+          required: true
+          description: The event's type, the same as `type` in the body.
+          schema:
+            $ref: '#/components/schemas/EventType'
+          example: flag.config.updated
       requestBody:
         required: true
         content:
@@ -2900,7 +2909,7 @@ components:
         url:
           type: string
           format: uri
-          description: An HTTPS URL.
+          description: A public HTTPS URL. URLs for localhost and private IP addresses are rejected.
         description:
           type: string
           maxLength: 200
@@ -3078,7 +3087,7 @@ components:
         | `invalid_variations` | 422 | Variation values don't match the flag type, or variation keys repeat. |
         | `invalid_rollout_weights` | 422 | Rollout weights don't add up to 100. |
         | `invalid_rule` | 422 | A rule sets both or neither of `variation` and `rollout`. |
-        | `invalid_webhook_url` | 422 | The webhook URL isn't HTTPS. |
+        | `invalid_webhook_url` | 422 | The webhook URL isn't HTTPS, or it points to localhost or a private address. |
         | `idempotency_key_mismatch` | 422 | The idempotency key was already used with a different request. |
         | `rate_limit_exceeded` | 429 | Too many requests. |
         | `internal_error` | 500 | Something went wrong on our side. |
