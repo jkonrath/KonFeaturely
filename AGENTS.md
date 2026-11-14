@@ -77,7 +77,7 @@ There are two repos:
 | `drizzle/` | Generated SQL migrations plus drizzle-kit's snapshots and journal. Don't hand-edit the snapshots. |
 | `tests/` | Vitest tests and the contract checker. |
 | `tests/live/` | The live contract suite, run against a deployed URL (`npm run test:live`). |
-| `.github/workflows/live-contract.yml` | Runs the live suite after every successful Vercel deploy. |
+| `.github/workflows/live-contract.yml` | Runs the live suite after every production deploy. |
 | `.claude/docs/` | Deeper notes for agents. See [Further docs](#further-docs). |
 
 ## Architecture
@@ -243,8 +243,9 @@ throwaway `local.db`, since no Turso variables are set.
 
 **Live contract tests.** `npm run test:live` with `KONFEATURELY_BASE_URL` set walks
 every endpoint of a deployed API over HTTP and checks each response against the
-spec. `.github/workflows/live-contract.yml` runs it after every successful Vercel
-deploy, so its result on a commit tells you whether that deploy works. See
+spec. `.github/workflows/live-contract.yml` runs it after every production deploy
+(and by hand against any URL), so its result on a `main` commit tells you whether
+that deploy works. See
 [.claude/docs/live-contract-tests.md](.claude/docs/live-contract-tests.md).
 
 ## Running locally
@@ -257,8 +258,9 @@ npm run preview:spec # browse the spec as reference docs
 ```
 
 Vercel preview URLs (`*.vercel.app`) aren't reachable from Claude's cloud
-containers. To check a deploy, read the "Live contract tests" workflow result on
-the commit instead of asking the project owner.
+containers. To check production, read the "Live contract tests" workflow result
+on the merge commit instead of asking the project owner. `GET /v1/health`
+returns the deployed `commit`.
 
 ## Status
 

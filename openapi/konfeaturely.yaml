@@ -158,6 +158,7 @@ paths:
               example:
                 status: ok
                 version: 1.0.0
+                commit: a318a8bca8d63ab052e51de5ff54f9f9ce1fb44d
 
   /v1/sandbox:
     post:
@@ -2219,6 +2220,10 @@ components:
         version:
           type: string
           description: The API version.
+        commit:
+          type: [string, 'null']
+          description: The Git commit this deployment was built from, or `null` when it isn't known (as in local development).
+          example: a318a8bca8d63ab052e51de5ff54f9f9ce1fb44d
 
     Sandbox:
       type: object
