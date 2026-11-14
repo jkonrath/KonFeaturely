@@ -22,16 +22,58 @@ info:
 
     | Key | Prefix | Can do |
     | --- | --- | --- |
-    | Server key | `kf_sk_` | Everything |
+    | Server key | `kf_sk_` | Whatever its role allows (see Roles and permissions below) |
     | Client key | `kf_ck_` | Evaluate flags only (`POST /v1/evaluate` and `POST /v1/evaluate/batch`) |
 
     Get both keys at once by creating a sandbox with `POST /v1/sandbox`. That request
     needs no authentication.
 
-    ## Sandboxes
+    ## Organizations and sandboxes
 
-    Each sandbox is a self-contained account that expires 7 days after it's created.
-    When a sandbox expires, its keys stop working and all of its data is deleted.
+    An organization owns everything else: projects, API keys, webhooks, and members.
+
+    A sandbox is an organization that nobody has signed up for yet. It expires 7 days
+    after it's created. When a sandbox expires, its keys stop working and all of its
+    data is deleted. To keep a sandbox, sign up in the dashboard and claim it: it becomes
+    a regular organization that never expires, you become its owner, and its keys,
+    projects, and flags keep working as they are.
+
+    Organizations that started as a sandbox keep their `sbx_` ID. Organizations created
+    at sign-up get an `org_` ID.
+
+    ## Roles and permissions
+
+    Every member of an organization has one role, and every server key has one too.
+    Client keys have no role; they can only evaluate flags.
+
+    | Action | Viewer | Editor | Admin | Owner |
+    | --- | --- | --- | --- | --- |
+    | Evaluate flags | Yes | Yes | Yes | Yes |
+    | Read the organization, members, projects, environments, flags, flag configs, and events | Yes | Yes | Yes | Yes |
+    | Create, change, archive, and unarchive flags | | Yes | Yes | Yes |
+    | Change flag configs in an unprotected environment | | Yes | Yes | Yes |
+    | Change flag configs in a protected environment | | If allowed | If allowed | Yes |
+    | Create, change, and delete projects and environments | | | Yes | Yes |
+    | Protect environments | | | Yes | Yes |
+    | Read and manage webhooks and API keys | | | Yes | Yes |
+    | Invite members, list and revoke invitations, and change or remove members who aren't owners | | | Yes | Yes |
+    | Rename the organization | | | Yes | Yes |
+    | Make someone an owner, or change or remove an owner | | | | Yes |
+    | Delete the organization | | | | Yes |
+
+    Owners are always people, never API keys, so the last two rows happen only in the
+    dashboard. Keys created before roles existed are admin keys, so they keep working
+    as they did.
+
+    A request that its key's role doesn't allow fails with a `403` and the code
+    `insufficient_role`.
+
+    ## Protected environments
+
+    An admin can protect an environment, such as `production`, so that only some roles
+    can change its flag configs. Owners can always change them. Protecting an environment
+    doesn't change who can read it or evaluate flags in it. A change that the
+    protection blocks fails with a `403` and the code `environment_protected`.
 
     ## IDs and keys
 
@@ -98,12 +140,26 @@ tags:
   - name: Sandbox
     description: |
       A sandbox is your account. Creating one returns a server key, a client key, and a
-      seeded demo project, so you can evaluate a flag right away.
+      seeded demo project, so you can evaluate a flag right away. A sandbox is an
+      organization that nobody has claimed yet.
+  - name: Organization
+    description: |
+      The organization that the API key belongs to. It owns projects, API keys,
+      webhooks, and members.
+  - name: Members
+    description: |
+      The people in the organization and their roles. People join by accepting an
+      invitation, and they sign in to the dashboard. An unclaimed sandbox has no
+      members.
+  - name: Invitations
+    description: |
+      Invite someone to the organization by email, with a role. They get an email with
+      a link that's valid for 7 days, and they join when they sign in through it.
   - name: API keys
     description: |
-      Create and revoke keys for the current sandbox. Server keys can do anything.
-      Client keys can only evaluate flags, so they're safe to ship in a browser or
-      mobile app.
+      Create and revoke keys for the current organization. A server key can do
+      whatever its role allows. Client keys can only evaluate flags, so they're safe to
+      ship in a browser or mobile app.
   - name: Projects
     description: |
       A project groups flags, environments, and webhooks. A new project starts with
@@ -137,8 +193,12 @@ tags:
       is signed so that you can check it came from KonFeaturely.
   - name: Events
     description: |
-      The audit log of changes in a project. Every event here is also what webhooks
+      The audit log of changes in a project. Flag events here are also what webhooks
       deliver.
+  - name: Audit log
+    description: |
+      Every change in the organization, from the dashboard or the API, with who made
+      it.
 
 paths:
   /v1/health:
@@ -192,6 +252,7 @@ paths:
                   id: key_8Fh3JmQ1sLx6
                   name: Default server key
                   type: server
+                  role: admin
                   prefix: kf_sk_3fA9
                   secret: kf_sk_3fA9bQ7zLm2XpW8cVt4RkN6yHd1sJe5u
                   created_at: '2026-11-13T09:00:00Z'
@@ -200,6 +261,7 @@ paths:
                   id: key_2Wq7NcV5tHp4
                   name: Default client key
                   type: client
+                  role: null
                   prefix: kf_ck_8dK2
                   secret: kf_ck_8dK2mR5vXq9ZtL3wBn7cYp4hFs6gJa1e
                   created_at: '2026-11-13T09:00:00Z'
@@ -239,6 +301,432 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /v1/organization:
+    get:
+      operationId: getOrganization
+      summary: Get the current organization
+      description: Returns the organization that the API key belongs to. Any role can read it.
+      tags: [Organization]
+      responses:
+        '200':
+          description: The current organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+              example:
+                id: sbx_4Kp9RtW2nYc7
+                slug: acme
+                name: Acme
+                claimed: true
+                claimed_at: '2026-11-14T09:00:00Z'
+                expires_at: null
+                created_at: '2026-11-13T09:00:00Z'
+                updated_at: '2026-11-14T09:05:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    patch:
+      operationId: updateOrganization
+      summary: Update the organization
+      description: |
+        Renames the organization or changes its slug. Needs the admin role. The slug
+        appears in dashboard URLs and must be unique across KonFeaturely.
+      tags: [Organization]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationUpdate'
+            example:
+              name: Acme Inc.
+              slug: acme-inc
+      responses:
+        '200':
+          description: The updated organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+              example:
+                id: sbx_4Kp9RtW2nYc7
+                slug: acme-inc
+                name: Acme Inc.
+                claimed: true
+                claimed_at: '2026-11-14T09:00:00Z'
+                expires_at: null
+                created_at: '2026-11-13T09:00:00Z'
+                updated_at: '2026-11-14T09:20:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Another organization already has that slug.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  type: conflict_error
+                  code: slug_already_exists
+                  message: The slug "acme" is taken. Choose another one.
+                  param: slug
+                  request_id: req_5Gm8Tq2WzNc4
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/members:
+    get:
+      operationId: listMembers
+      summary: List members
+      description: Lists the organization's members, oldest first. Any role can list them. An unclaimed sandbox has none.
+      tags: [Members]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: role
+          in: query
+          required: false
+          description: Only return members with this role.
+          schema:
+            $ref: '#/components/schemas/Role'
+          example: admin
+      responses:
+        '200':
+          description: A page of members.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberList'
+              example:
+                data:
+                  - id: mem_7Kd2Wq9TzLc4
+                    user:
+                      id: usr_3Hn8Vb5RqXm1
+                      email: jordan@acme.example
+                      name: Jordan Lee
+                    role: owner
+                    created_at: '2026-11-14T09:00:00Z'
+                    updated_at: '2026-11-14T09:00:00Z'
+                  - id: mem_2Pv6Nc4KwTz8
+                    user:
+                      id: usr_9Fc1Lm7QzWb3
+                      email: sam@acme.example
+                      name: Sam Rivera
+                    role: editor
+                    created_at: '2026-11-14T10:15:00Z'
+                    updated_at: '2026-11-14T10:15:00Z'
+                has_more: false
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/members/{member}:
+    parameters:
+      - $ref: '#/components/parameters/MemberRef'
+    get:
+      operationId: getMember
+      summary: Get a member
+      tags: [Members]
+      responses:
+        '200':
+          description: The member.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+              example:
+                id: mem_2Pv6Nc4KwTz8
+                user:
+                  id: usr_9Fc1Lm7QzWb3
+                  email: sam@acme.example
+                  name: Sam Rivera
+                role: editor
+                created_at: '2026-11-14T10:15:00Z'
+                updated_at: '2026-11-14T10:15:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    patch:
+      operationId: updateMember
+      summary: Change a member's role
+      description: |
+        Changes a member's role. Needs the admin role. An API key can't make anyone an
+        owner or change an owner's role; only an owner can, in the dashboard.
+      tags: [Members]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberUpdate'
+            example:
+              role: admin
+      responses:
+        '200':
+          description: The updated member.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+              example:
+                id: mem_2Pv6Nc4KwTz8
+                user:
+                  id: usr_9Fc1Lm7QzWb3
+                  email: sam@acme.example
+                  name: Sam Rivera
+                role: admin
+                created_at: '2026-11-14T10:15:00Z'
+                updated_at: '2026-11-14T11:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: removeMember
+      summary: Remove a member
+      description: |
+        Removes someone from the organization. They lose access to its dashboard right
+        away. API keys don't belong to members, so every key keeps working. Needs the
+        admin role, and an API key can't remove an owner.
+      tags: [Members]
+      responses:
+        '204':
+          description: The member was removed.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/invitations:
+    get:
+      operationId: listInvitations
+      summary: List invitations
+      description: Lists the organization's invitations, newest first. Needs the admin role.
+      tags: [Invitations]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: status
+          in: query
+          required: false
+          description: Only return invitations with this status.
+          schema:
+            $ref: '#/components/schemas/InvitationStatus'
+          example: pending
+      responses:
+        '200':
+          description: A page of invitations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationList'
+              example:
+                data:
+                  - id: inv_6Wt3Hk8NcQz2
+                    email: alex@acme.example
+                    role: viewer
+                    status: pending
+                    invited_by:
+                      type: user
+                      id: usr_3Hn8Vb5RqXm1
+                      name: Jordan Lee
+                    created_at: '2026-11-14T11:30:00Z'
+                    expires_at: '2026-11-21T11:30:00Z'
+                    accepted_at: null
+                    revoked_at: null
+                has_more: false
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      operationId: createInvitation
+      summary: Invite a member
+      description: |
+        Emails an invitation to join the organization with a role. The link in the email
+        is valid for 7 days. Needs the admin role.
+
+        You can invite people as admins, editors, or viewers. To add an owner, invite
+        them with another role, and an owner can promote them in the dashboard.
+
+        An unclaimed sandbox can't invite anyone. Claim it in the dashboard first.
+      tags: [Invitations]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationCreate'
+            example:
+              email: alex@acme.example
+              role: viewer
+      responses:
+        '201':
+          description: The invitation was created and emailed.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+              example:
+                id: inv_6Wt3Hk8NcQz2
+                email: alex@acme.example
+                role: viewer
+                status: pending
+                invited_by:
+                  type: api_key
+                  id: key_8Fh3JmQ1sLx6
+                  name: Default server key
+                created_at: '2026-11-14T11:30:00Z'
+                expires_at: '2026-11-21T11:30:00Z'
+                accepted_at: null
+                revoked_at: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            The person is already a member or already has a pending invitation, the
+            organization is an unclaimed sandbox, or a request with the same
+            `Idempotency-Key` is still in progress.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                alreadyMember:
+                  summary: Already a member
+                  value:
+                    error:
+                      type: conflict_error
+                      code: already_a_member
+                      message: alex@acme.example is already a member of this organization.
+                      param: email
+                      request_id: req_8Lx3Nw6QcTv1
+                alreadyInvited:
+                  summary: Already invited
+                  value:
+                    error:
+                      type: conflict_error
+                      code: invitation_already_pending
+                      message: alex@acme.example already has a pending invitation. Revoke it to send a new one.
+                      param: email
+                      request_id: req_4Zb7Kt1WmHc9
+                notClaimed:
+                  summary: Unclaimed sandbox
+                  value:
+                    error:
+                      type: conflict_error
+                      code: organization_not_claimed
+                      message: Claim this sandbox in the dashboard before you invite anyone.
+                      param: null
+                      request_id: req_2Qn5Vc8RxLw6
+        '422':
+          $ref: '#/components/responses/IdempotencyKeyMismatch'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/invitations/{invitation}:
+    parameters:
+      - name: invitation
+        in: path
+        required: true
+        description: The invitation's ID.
+        schema:
+          type: string
+          pattern: ^inv_
+        example: inv_6Wt3Hk8NcQz2
+    delete:
+      operationId: revokeInvitation
+      summary: Revoke an invitation
+      description: |
+        Revokes a pending invitation, so its link stops working. Needs the admin role.
+        Revoking can't be undone, but you can invite the same person again.
+      tags: [Invitations]
+      responses:
+        '200':
+          description: The invitation was revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+              example:
+                id: inv_6Wt3Hk8NcQz2
+                email: alex@acme.example
+                role: viewer
+                status: revoked
+                invited_by:
+                  type: user
+                  id: usr_3Hn8Vb5RqXm1
+                  name: Jordan Lee
+                created_at: '2026-11-14T11:30:00Z'
+                expires_at: '2026-11-21T11:30:00Z'
+                accepted_at: null
+                revoked_at: '2026-11-14T12:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The invitation isn't pending any more. It was already accepted, revoked, or it expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  type: conflict_error
+                  code: invitation_not_pending
+                  message: This invitation was already accepted.
+                  param: null
+                  request_id: req_7Rv2Hm9KzQb5
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
   /v1/api-keys:
     get:
       operationId: listApiKeys
@@ -260,12 +748,14 @@ paths:
                   - id: key_8Fh3JmQ1sLx6
                     name: Default server key
                     type: server
+                    role: admin
                     prefix: kf_sk_3fA9
                     created_at: '2026-11-13T09:00:00Z'
                     revoked_at: null
                   - id: key_2Wq7NcV5tHp4
                     name: Default client key
                     type: client
+                    role: null
                     prefix: kf_ck_8dK2
                     created_at: '2026-11-13T09:00:00Z'
                     revoked_at: null
@@ -309,6 +799,7 @@ paths:
                 id: key_5Rt8PzK3mWq1
                 name: Web app
                 type: client
+                role: null
                 prefix: kf_ck_4nH7
                 secret: kf_ck_4nH7wQ2xTz8LpV5cRm1kYd9bGs3fJe6a
                 created_at: '2026-11-13T09:15:00Z'
@@ -357,6 +848,7 @@ paths:
                 id: key_5Rt8PzK3mWq1
                 name: Web app
                 type: client
+                role: null
                 prefix: kf_ck_4nH7
                 created_at: '2026-11-13T09:15:00Z'
                 revoked_at: '2026-11-13T10:30:00Z'
@@ -567,18 +1059,27 @@ paths:
                     project_id: proj_2Zx8Qm4TfLk9
                     key: development
                     name: Development
+                    protection:
+                      enabled: false
+                      allowed_roles: []
                     created_at: '2026-11-13T09:00:00Z'
                     updated_at: '2026-11-13T09:00:00Z'
                   - id: env_7Sg2Mn9BqTc4
                     project_id: proj_2Zx8Qm4TfLk9
                     key: staging
                     name: Staging
+                    protection:
+                      enabled: false
+                      allowed_roles: []
                     created_at: '2026-11-13T09:00:00Z'
                     updated_at: '2026-11-13T09:00:00Z'
                   - id: env_3Pf5Xy8LkWv1
                     project_id: proj_2Zx8Qm4TfLk9
                     key: production
                     name: Production
+                    protection:
+                      enabled: false
+                      allowed_roles: []
                     created_at: '2026-11-13T09:00:00Z'
                     updated_at: '2026-11-13T09:00:00Z'
                 has_more: false
@@ -627,6 +1128,9 @@ paths:
                 project_id: proj_2Zx8Qm4TfLk9
                 key: qa
                 name: QA
+                protection:
+                  enabled: false
+                  allowed_roles: []
                 created_at: '2026-11-13T09:30:00Z'
                 updated_at: '2026-11-13T09:30:00Z'
         '400':
@@ -664,6 +1168,9 @@ paths:
                 project_id: proj_2Zx8Qm4TfLk9
                 key: production
                 name: Production
+                protection:
+                  enabled: false
+                  allowed_roles: []
                 created_at: '2026-11-13T09:00:00Z'
                 updated_at: '2026-11-13T09:00:00Z'
         '401':
@@ -699,6 +1206,9 @@ paths:
                 project_id: proj_2Zx8Qm4TfLk9
                 key: production
                 name: Production (US)
+                protection:
+                  enabled: false
+                  allowed_roles: []
                 created_at: '2026-11-13T09:00:00Z'
                 updated_at: '2026-11-13T09:35:00Z'
         '400':
@@ -740,6 +1250,62 @@ paths:
                   message: A project needs at least one environment.
                   param: null
                   request_id: req_9Kd3VbN6wQx5
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/environments/{environment}/protection:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+      - $ref: '#/components/parameters/EnvironmentRef'
+    put:
+      operationId: setEnvironmentProtection
+      summary: Protect an environment
+      description: |
+        Sets which roles can change flag configs in an environment. Needs the admin
+        role.
+
+        Set `enabled` to `true` and list the roles in `allowed_roles`. Owners can
+        always change flag configs, so you don't list them. Set `enabled` to `false` to
+        let every editor, admin, and owner change them again; `allowed_roles` is then
+        ignored and returned empty.
+
+        Protection only covers flag configs (including toggles). Flag definitions are
+        shared by every environment, so they follow the normal role rules.
+      tags: [Environments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvironmentProtection'
+            example:
+              enabled: true
+              allowed_roles: [admin]
+      responses:
+        '200':
+          description: The environment with its new protection.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Environment'
+              example:
+                id: env_3Pf5Xy8LkWv1
+                project_id: proj_2Zx8Qm4TfLk9
+                key: production
+                name: Production
+                protection:
+                  enabled: true
+                  allowed_roles: [admin]
+                created_at: '2026-11-13T09:00:00Z'
+                updated_at: '2026-11-14T12:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -1836,6 +2402,122 @@ paths:
                     project_id: proj_2Zx8Qm4TfLk9
                     flag_id: flag_5Nw2Ck8RtYp3
                     environment_id: env_3Pf5Xy8LkWv1
+                    actor:
+                      type: api_key
+                      id: key_8Fh3JmQ1sLx6
+                      name: Default server key
+                    actor_key_id: key_8Fh3JmQ1sLx6
+                    diff:
+                      before:
+                        enabled: true
+                      after:
+                        enabled: false
+                    created_at: '2026-11-13T10:30:00Z'
+                has_more: false
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/audit-log:
+    get:
+      operationId: listAuditLog
+      summary: List the audit log
+      description: |
+        Lists every event in the organization, newest first: flag changes in every
+        project, plus changes to the organization, members, invitations, API keys, and
+        environment protection. Any role can read it.
+      tags: [Audit log]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: type
+          in: query
+          required: false
+          description: Only return events of this type.
+          schema:
+            $ref: '#/components/schemas/EventType'
+          example: member.updated
+        - name: project
+          in: query
+          required: false
+          description: Only return events in this project, by ID or key.
+          schema:
+            type: string
+          example: demo
+        - name: actor_type
+          in: query
+          required: false
+          description: Only return changes made by people (`user`) or by API keys (`api_key`).
+          schema:
+            $ref: '#/components/schemas/ActorType'
+          example: user
+        - name: actor
+          in: query
+          required: false
+          description: Only return changes made by this user (`usr_...`) or API key (`key_...`).
+          schema:
+            type: string
+          example: usr_3Hn8Vb5RqXm1
+        - name: created_after
+          in: query
+          required: false
+          description: Only return events created after this time.
+          schema:
+            type: string
+            format: date-time
+          example: '2026-11-13T00:00:00Z'
+        - name: created_before
+          in: query
+          required: false
+          description: Only return events created before this time.
+          schema:
+            type: string
+            format: date-time
+          example: '2026-11-15T00:00:00Z'
+      responses:
+        '200':
+          description: A page of events.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventList'
+              example:
+                data:
+                  - id: evt_9Wb4Lc7NqTz2
+                    type: member.updated
+                    project_id: null
+                    flag_id: null
+                    environment_id: null
+                    actor:
+                      type: user
+                      id: usr_3Hn8Vb5RqXm1
+                      name: Jordan Lee
+                    actor_key_id: null
+                    diff:
+                      before:
+                        id: mem_2Pv6Nc4KwTz8
+                        role: editor
+                      after:
+                        id: mem_2Pv6Nc4KwTz8
+                        role: admin
+                    created_at: '2026-11-14T11:00:00Z'
+                  - id: evt_4Nz7Kc2VbQm9
+                    type: flag.config.updated
+                    project_id: proj_2Zx8Qm4TfLk9
+                    flag_id: flag_5Nw2Ck8RtYp3
+                    environment_id: env_3Pf5Xy8LkWv1
+                    actor:
+                      type: api_key
+                      id: key_8Fh3JmQ1sLx6
+                      name: Default server key
                     actor_key_id: key_8Fh3JmQ1sLx6
                     diff:
                       before:
@@ -1917,6 +2599,10 @@ webhooks:
               project_id: proj_2Zx8Qm4TfLk9
               flag_id: flag_5Nw2Ck8RtYp3
               environment_id: env_3Pf5Xy8LkWv1
+              actor:
+                type: api_key
+                id: key_8Fh3JmQ1sLx6
+                name: Default server key
               actor_key_id: key_8Fh3JmQ1sLx6
               diff:
                 before:
@@ -1954,6 +2640,15 @@ components:
       schema:
         type: string
       example: production
+    MemberRef:
+      name: member
+      in: path
+      required: true
+      description: The member's ID.
+      schema:
+        type: string
+        pattern: ^mem_
+      example: mem_2Pv6Nc4KwTz8
     FlagRef:
       name: flag
       in: path
@@ -2093,7 +2788,10 @@ components:
               param: null
               request_id: req_2Kv9Pm4TzQx6
     Forbidden:
-      description: The API key isn't allowed to do this. Client keys can only evaluate flags.
+      description: |
+        The API key isn't allowed to do this. Client keys can only evaluate flags
+        (`client_key_not_allowed`), the key's role doesn't allow the action
+        (`insufficient_role`), or the environment is protected (`environment_protected`).
       content:
         application/json:
           schema:
@@ -2235,8 +2933,10 @@ components:
         created_at:
           $ref: '#/components/schemas/Timestamp'
         expires_at:
-          $ref: '#/components/schemas/Timestamp'
-          description: When the sandbox and everything in it will be deleted.
+          description: When the sandbox and everything in it will be deleted, or `null` once someone has claimed it.
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
 
     SandboxCreated:
       type: object
@@ -2252,6 +2952,206 @@ components:
           $ref: '#/components/schemas/Project'
           description: The seeded demo project.
 
+    Organization:
+      type: object
+      required: [id, slug, name, claimed, claimed_at, expires_at, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          pattern: ^(org|sbx)_
+          description: Organizations that started as a sandbox keep their `sbx_` ID.
+        slug:
+          type: string
+          pattern: ^[a-z][a-z0-9-]{1,38}[a-z0-9]$
+          description: A unique, URL-friendly name used in dashboard URLs.
+        name:
+          type: string
+        claimed:
+          type: boolean
+          description: '`false` while the organization is an unclaimed sandbox.'
+        claimed_at:
+          description: When someone signed up and claimed the sandbox, or `null` if nobody has. Organizations created at sign-up are claimed when they're created.
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        expires_at:
+          description: When an unclaimed sandbox will be deleted. `null` once it's claimed.
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    OrganizationUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        slug:
+          type: string
+          pattern: ^[a-z][a-z0-9-]{1,38}[a-z0-9]$
+
+    Role:
+      type: string
+      enum: [owner, admin, editor, viewer]
+      description: |
+        A member's role. See Roles and permissions in the API overview for what each
+        one can do.
+
+    KeyRole:
+      type: string
+      enum: [admin, editor, viewer]
+      description: The roles a server key can have. Keys can't be owners.
+
+    User:
+      type: object
+      required: [id, email, name]
+      properties:
+        id:
+          type: string
+          pattern: ^usr_
+        email:
+          type: string
+          format: email
+        name:
+          type: [string, 'null']
+
+    Member:
+      type: object
+      required: [id, user, role, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          pattern: ^mem_
+        user:
+          $ref: '#/components/schemas/User'
+        role:
+          $ref: '#/components/schemas/Role'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the person joined the organization.
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    MemberUpdate:
+      type: object
+      required: [role]
+      additionalProperties: false
+      properties:
+        role:
+          $ref: '#/components/schemas/KeyRole'
+
+    MemberList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Member'
+
+    InvitationStatus:
+      type: string
+      enum: [pending, accepted, revoked, expired]
+
+    Invitation:
+      type: object
+      required: [id, email, role, status, invited_by, created_at, expires_at, accepted_at, revoked_at]
+      properties:
+        id:
+          type: string
+          pattern: ^inv_
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/KeyRole'
+        status:
+          $ref: '#/components/schemas/InvitationStatus'
+        invited_by:
+          $ref: '#/components/schemas/Actor'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the invitation link stops working.
+        accepted_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        revoked_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+
+    InvitationCreate:
+      type: object
+      required: [email, role]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        role:
+          $ref: '#/components/schemas/KeyRole'
+
+    InvitationList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Invitation'
+
+    ActorType:
+      type: string
+      enum: [user, api_key]
+
+    Actor:
+      type: object
+      required: [type, id, name]
+      description: Who made a change, a person in the dashboard or an API key.
+      properties:
+        type:
+          $ref: '#/components/schemas/ActorType'
+        id:
+          type: string
+          pattern: ^(usr|key)_
+          description: The user's ID (`usr_...`) or the API key's ID (`key_...`).
+        name:
+          type: [string, 'null']
+          description: The user's name, or the key's name, at the time of the change.
+
+    EnvironmentProtection:
+      type: object
+      required: [enabled, allowed_roles]
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the environment is protected.
+        allowed_roles:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum: [admin, editor]
+          description: |
+            The roles, besides owners, that can change flag configs in this environment.
+            Empty when `enabled` is `false`. When `enabled` is `true`, it can be empty,
+            which means only owners can change them.
+
     ApiKeyType:
       type: string
       enum: [server, client]
@@ -2260,7 +3160,7 @@ components:
 
     ApiKey:
       type: object
-      required: [id, name, type, prefix, created_at, revoked_at]
+      required: [id, name, type, role, prefix, created_at, revoked_at]
       properties:
         id:
           type: string
@@ -2270,6 +3170,11 @@ components:
           description: A label to help you tell keys apart.
         type:
           $ref: '#/components/schemas/ApiKeyType'
+        role:
+          description: What a server key is allowed to do. Always `null` for client keys.
+          oneOf:
+            - $ref: '#/components/schemas/KeyRole'
+            - type: 'null'
         prefix:
           type: string
           description: The first characters of the secret, so you can recognize the key.
@@ -2301,6 +3206,11 @@ components:
         name:
           type: string
           maxLength: 100
+        role:
+          $ref: '#/components/schemas/KeyRole'
+          description: |
+            The server key's role. Defaults to `admin`. Leave it out for client keys;
+            setting it on a client key fails with `role_not_allowed`.
 
     ApiKeyList:
       allOf:
@@ -2363,7 +3273,7 @@ components:
 
     Environment:
       type: object
-      required: [id, project_id, key, name, created_at, updated_at]
+      required: [id, project_id, key, name, protection, created_at, updated_at]
       properties:
         id:
           type: string
@@ -2375,6 +3285,8 @@ components:
           $ref: '#/components/schemas/ResourceKey'
         name:
           type: string
+        protection:
+          $ref: '#/components/schemas/EnvironmentProtection'
         created_at:
           $ref: '#/components/schemas/Timestamp'
         updated_at:
@@ -2817,13 +3729,42 @@ components:
 
     EventType:
       type: string
-      enum: [flag.created, flag.updated, flag.archived, flag.config.updated, webhook.test]
+      enum:
+        - flag.created
+        - flag.updated
+        - flag.archived
+        - flag.config.updated
+        - environment.protection.updated
+        - organization.updated
+        - organization.claimed
+        - member.added
+        - member.updated
+        - member.removed
+        - invitation.created
+        - invitation.revoked
+        - api_key.created
+        - api_key.revoked
+        - webhook.test
       description: |
         - `flag.created`: a flag was created.
         - `flag.updated`: a flag's name, description, tags, or variations changed, or it was unarchived.
         - `flag.archived`: a flag was archived.
         - `flag.config.updated`: a flag config changed, including a toggle.
+        - `environment.protection.updated`: an environment's protection changed.
+        - `organization.updated`: the organization's name or slug changed.
+        - `organization.claimed`: someone signed up and claimed a sandbox.
+        - `member.added`: someone accepted an invitation and joined.
+        - `member.updated`: a member's role changed.
+        - `member.removed`: a member was removed.
+        - `invitation.created`: someone was invited.
+        - `invitation.revoked`: an invitation was revoked.
+        - `api_key.created`: an API key was created.
+        - `api_key.revoked`: an API key was revoked.
         - `webhook.test`: sent by the test endpoint. It never appears in the event log.
+
+        The project events endpoint lists the `flag.*` and `environment.protection.updated`
+        events in that project. The audit log lists all of them. Webhooks deliver only
+        the `flag.*` events.
 
     SubscribableEventType:
       type: string
@@ -2831,7 +3772,7 @@ components:
 
     Event:
       type: object
-      required: [id, type, project_id, flag_id, environment_id, actor_key_id, diff, created_at]
+      required: [id, type, project_id, flag_id, environment_id, actor, actor_key_id, diff, created_at]
       properties:
         id:
           type: string
@@ -2839,8 +3780,9 @@ components:
         type:
           $ref: '#/components/schemas/EventType'
         project_id:
-          type: string
+          type: [string, 'null']
           pattern: ^proj_
+          description: '`null` for organization-wide events, such as `member.updated`.'
         flag_id:
           type: [string, 'null']
           pattern: ^flag_
@@ -2848,10 +3790,12 @@ components:
           type: [string, 'null']
           pattern: ^env_
           description: Set for `flag.config.updated` events.
+        actor:
+          $ref: '#/components/schemas/Actor'
         actor_key_id:
           type: [string, 'null']
           pattern: ^key_
-          description: The API key that made the change.
+          description: The API key that made the change, or `null` if a person made it in the dashboard. Kept for older clients; use `actor` instead.
         diff:
           type: object
           required: [before, after]
@@ -3057,8 +4001,15 @@ components:
         - revoked_api_key
         - sandbox_expired
         - client_key_not_allowed
+        - insufficient_role
+        - environment_protected
         - resource_not_found
         - key_already_exists
+        - slug_already_exists
+        - already_a_member
+        - invitation_already_pending
+        - invitation_not_pending
+        - organization_not_claimed
         - last_server_key
         - last_environment
         - variation_in_use
@@ -3068,6 +4019,7 @@ components:
         - invalid_rollout_weights
         - invalid_rule
         - invalid_webhook_url
+        - role_not_allowed
         - idempotency_key_mismatch
         - rate_limit_exceeded
         - internal_error
@@ -3082,8 +4034,15 @@ components:
         | `revoked_api_key` | 401 | The key was revoked. |
         | `sandbox_expired` | 401 | The key's sandbox has expired. |
         | `client_key_not_allowed` | 403 | A client key was used for something other than evaluation. |
+        | `insufficient_role` | 403 | The server key's role doesn't allow this action. |
+        | `environment_protected` | 403 | The environment is protected, and the key's role isn't one of its allowed roles. |
         | `resource_not_found` | 404 | The project, environment, flag, or other resource doesn't exist. |
         | `key_already_exists` | 409 | Another resource already has that key. |
+        | `slug_already_exists` | 409 | Another organization already has that slug. |
+        | `already_a_member` | 409 | The person you invited is already a member. |
+        | `invitation_already_pending` | 409 | The person you invited already has a pending invitation. |
+        | `invitation_not_pending` | 409 | The invitation was already accepted or revoked, or it expired. |
+        | `organization_not_claimed` | 409 | An unclaimed sandbox can't invite members. Claim it first. |
         | `last_server_key` | 409 | You can't revoke the last active server key. |
         | `last_environment` | 409 | You can't delete a project's last environment. |
         | `variation_in_use` | 409 | A flag config still uses the variation you tried to remove. |
@@ -3093,6 +4052,7 @@ components:
         | `invalid_rollout_weights` | 422 | Rollout weights don't add up to 100. |
         | `invalid_rule` | 422 | A rule sets both or neither of `variation` and `rollout`. |
         | `invalid_webhook_url` | 422 | The webhook URL isn't HTTPS, or it points to localhost or a private address. |
+        | `role_not_allowed` | 422 | A client key was given a role. Only server keys have roles. |
         | `idempotency_key_mismatch` | 422 | The idempotency key was already used with a different request. |
         | `rate_limit_exceeded` | 429 | Too many requests. |
         | `internal_error` | 500 | Something went wrong on our side. |
