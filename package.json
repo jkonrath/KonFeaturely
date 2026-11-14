@@ -5,13 +5,15 @@
   "description": "A demo feature-flag API, built spec-first from OpenAPI 3.1.",
   "license": "MIT",
   "scripts": {
-    "dev": "next dev",
-    "build": "drizzle-kit migrate && next build",
+    "dev": "npm run spec:copy && next dev",
+    "build": "drizzle-kit migrate && npm run spec:copy && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:live": "vitest run --config vitest.live.config.ts",
     "lint:spec": "redocly lint",
     "preview:spec": "redocly preview-docs openapi/konfeaturely.yaml",
+    "spec:copy": "node -e \"require('fs').mkdirSync('public',{recursive:true});require('fs').copyFileSync('openapi/konfeaturely.yaml','public/openapi.yaml')\"",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate"
   },

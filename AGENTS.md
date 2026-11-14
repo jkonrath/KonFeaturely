@@ -29,8 +29,9 @@ throwaway sandbox with `POST /v1/sandbox` and get API keys back, with no sign-up
 There are two repos:
 
 - **This repo** is the product: the API, its database, and the OpenAPI spec.
-- **A separate docs repo** (not created yet) imports `openapi/konfeaturely.yaml`
-  and builds the Fern docs site, SDKs, and Postman collection. Keep Fern-specific
+- **A separate docs repo** (not created yet) imports the spec from
+  `https://konfeaturely.vercel.app/openapi.yaml` and builds the Fern docs site,
+  SDKs, and Postman collection. Keep Fern-specific
   config (such as `x-fern-*` extensions) out of this repo.
 
 ## Stack
@@ -49,7 +50,7 @@ There are two repos:
 
 | Path | What's there |
 | --- | --- |
-| `openapi/konfeaturely.yaml` | The spec. It's the source of truth for every endpoint, schema, and error code. |
+| `openapi/konfeaturely.yaml` | The spec. It's the source of truth for every endpoint, schema, and error code. Each deploy serves it at `/openapi.yaml` (copied to the gitignored `public/openapi.yaml` by `npm run spec:copy`). |
 | `app/v1/[[...route]]/route.ts` | The only Next.js route that matters: it hands every `/v1/*` request to the Hono app. |
 | `app/page.tsx`, `app/layout.tsx` | A minimal landing page. |
 | `src/api/app.ts` | Builds the Hono app: request IDs, auth middleware, route registration, 400/404/500 handling. |
@@ -75,6 +76,8 @@ There are two repos:
 | `src/db/client.ts` | `getDb()`, the lazily created database client. |
 | `drizzle/` | Generated SQL migrations plus drizzle-kit's snapshots and journal. Don't hand-edit the snapshots. |
 | `tests/` | Vitest tests and the contract checker. |
+| `tests/live/` | The live contract suite, run against a deployed URL (`npm run test:live`). |
+| `.github/workflows/live-contract.yml` | Runs the live suite after every successful Vercel deploy. |
 | `.claude/docs/` | Deeper notes for agents. See [Further docs](#further-docs). |
 
 ## Architecture
@@ -238,6 +241,12 @@ CI (`.github/workflows/ci.yml`) runs on every PR and push to `main`:
 `npm ci`, `lint:spec`, `typecheck`, `test`, then `build`. In CI, `build` migrates a
 throwaway `local.db`, since no Turso variables are set.
 
+**Live contract tests.** `npm run test:live` with `KONFEATURELY_BASE_URL` set walks
+every endpoint of a deployed API over HTTP and checks each response against the
+spec. `.github/workflows/live-contract.yml` runs it after every successful Vercel
+deploy, so its result on a commit tells you whether that deploy works. See
+[.claude/docs/live-contract-tests.md](.claude/docs/live-contract-tests.md).
+
 ## Running locally
 
 ```sh
@@ -248,7 +257,8 @@ npm run preview:spec # browse the spec as reference docs
 ```
 
 Vercel preview URLs (`*.vercel.app`) aren't reachable from Claude's cloud
-containers. To check a deploy, ask the project owner to open the preview.
+containers. To check a deploy, read the "Live contract tests" workflow result on
+the commit instead of asking the project owner.
 
 ## Status
 
@@ -269,5 +279,6 @@ decision that needs more than a paragraph here, and link it below.
 
 - [.claude/docs/README.md](.claude/docs/README.md): what belongs in that folder and how to write it.
 - [.claude/docs/evaluation.md](.claude/docs/evaluation.md): evaluation order, rule matching, and bucketing.
+- [.claude/docs/live-contract-tests.md](.claude/docs/live-contract-tests.md): the live contract suite, its CI workflow, and the published spec URL.
 - [.claude/docs/webhooks-events.md](.claude/docs/webhooks-events.md): audit events, webhook signing, deliveries, and how retries run without cron.
 - [.claude/docs/rate-limits-idempotency.md](.claude/docs/rate-limits-idempotency.md): how requests are counted and how idempotent replays work.

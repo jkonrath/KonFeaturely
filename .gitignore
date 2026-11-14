@@ -6,3 +6,4 @@ node_modules/
 local.db*
 next-env.d.ts
 *.tsbuildinfo
+public/openapi.yaml
