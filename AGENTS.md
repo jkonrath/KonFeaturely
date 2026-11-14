@@ -267,6 +267,13 @@ environments, flags (including archive and unarchive), flag configs (including
 toggle), evaluation, webhooks (signed deliveries, retries, test events), and
 audit events, plus rate limits and idempotency keys.
 
+In progress, **Phase 2** (accounts, organizations, roles, and a dashboard). The spec
+already documents the organization, members, invitations, environment protection,
+and org audit log endpoints, plus key roles and event actors; those endpoints aren't
+implemented yet, and `src/api/format.ts` fills the new fields with temporary values.
+See [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md) for the
+design and the order of work.
+
 Planned:
 
 - **Expired sandbox cleanup.** Expired sandboxes are rejected but their rows stay
@@ -282,3 +289,4 @@ decision that needs more than a paragraph here, and link it below.
 - [.claude/docs/live-contract-tests.md](.claude/docs/live-contract-tests.md): the live contract suite, its CI workflow, and the published spec URL.
 - [.claude/docs/webhooks-events.md](.claude/docs/webhooks-events.md): audit events, webhook signing, deliveries, and how retries run without cron.
 - [.claude/docs/rate-limits-idempotency.md](.claude/docs/rate-limits-idempotency.md): how requests are counted and how idempotent replays work.
+- [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md): Phase 2 design decisions (organizations, roles, protection) and the order of work.

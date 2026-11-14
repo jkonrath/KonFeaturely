@@ -13,6 +13,9 @@ export const formatApiKey = (k: typeof apiKeys.$inferSelect) => ({
   id: k.id,
   name: k.name,
   type: k.type,
+  // Roles arrive with Phase 2's permissions step. Until then every server key can
+  // do everything, which is the admin role.
+  role: k.type === "server" ? ("admin" as const) : null,
   prefix: k.prefix,
   created_at: iso(k.createdAt),
   revoked_at: iso(k.revokedAt),
@@ -31,6 +34,8 @@ export const formatEnvironment = (e: typeof environments.$inferSelect) => ({
   project_id: e.projectId,
   key: e.key,
   name: e.name,
+  // Environment protection arrives in a later Phase 2 step; nothing is protected yet.
+  protection: { enabled: false, allowed_roles: [] as string[] },
   created_at: iso(e.createdAt),
   updated_at: iso(e.updatedAt),
 });
@@ -67,6 +72,9 @@ export const formatEvent = (e: typeof events.$inferSelect) => ({
   project_id: e.projectId,
   flag_id: e.flagId,
   environment_id: e.environmentId,
+  // Every change so far comes from an API key. Dashboard users arrive with Phase 2's
+  // auth step, along with the key's name here.
+  actor: { type: "api_key" as const, id: e.actorKeyId, name: null },
   actor_key_id: e.actorKeyId,
   diff: e.diff,
   created_at: iso(e.createdAt),
