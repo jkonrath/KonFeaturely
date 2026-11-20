@@ -20,6 +20,10 @@ function createAuth() {
     baseURL: baseUrl(),
     trustedOrigins: trustedOrigins(),
     secret: authSecret(),
+    // Sign-in errors that can't be traced to a sign-in attempt (an expired or
+    // unknown state) land on the sign-in page with ?error=, not Better Auth's
+    // own error page.
+    onAPIError: { errorURL: `${baseUrl()}/sign-in` },
     database: drizzleAdapter(getDb(), {
       provider: "sqlite",
       schema: { user: users, session: sessions, account: accounts, verification: verifications, rateLimit: authRateLimits },

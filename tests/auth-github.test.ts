@@ -60,6 +60,16 @@ describe("a failed GitHub sign-in", () => {
   });
 });
 
+describe("an unknown or expired sign-in attempt", () => {
+  it("comes back to the sign-in page with state_mismatch", async () => {
+    const back = await getAuth().handler(new Request("http://localhost:3000/api/auth/callback/github?code=abc&state=not-a-real-state", { redirect: "manual" }));
+    expect(back.status).toBe(302);
+    const location = new URL(back.headers.get("location")!, "http://localhost:3000");
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("error")).toBe("state_mismatch");
+  });
+});
+
 describe("auth settings", () => {
   it("ignores whitespace pasted around a setting", () => {
     vi.stubEnv("GITHUB_CLIENT_ID", "  Ov23abc\n");

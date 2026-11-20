@@ -14,6 +14,9 @@ function signInError(code: string | string[] | undefined) {
   if (code === "invalid_code") {
     return "GitHub didn't accept this site's sign-in request. That usually means the GitHub client secret in the site's settings is wrong. Try again, and if it keeps happening, the site's owner needs to check it.";
   }
+  if (code === "state_mismatch" || code === "state_not_found" || code === "state_invalid") {
+    return "That sign-in attempt expired or was started in another tab. Try again from this page.";
+  }
   return "Sign-in didn't work. Try again.";
 }
 
