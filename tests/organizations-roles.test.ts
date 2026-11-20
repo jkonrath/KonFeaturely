@@ -36,8 +36,12 @@ async function claim(s: Sandbox) {
   return { id, owner };
 }
 
+// Members list oldest first, so each one gets a later time even within one millisecond.
+let clock = Date.now();
+
 async function addMember(orgId: string, role: "owner" | "admin" | "editor" | "viewer", email = `${newId("u").toLowerCase()}@acme.example`) {
-  const now = new Date();
+  clock = Math.max(clock + 1, Date.now());
+  const now = new Date(clock);
   const user = { id: newId("usr"), name: "Test Person", email, emailVerified: true, image: null, createdAt: now, updatedAt: now };
   const member = { id: newId("mem"), sandboxId: orgId, userId: user.id, role, createdAt: now, updatedAt: now };
   const db = getDb();
