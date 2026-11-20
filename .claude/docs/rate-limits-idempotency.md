@@ -14,7 +14,9 @@ Vercel runs many short-lived serverless instances that share nothing in memory.
   (`key:<key id>`), so a sandbox's server and client keys have separate limits.
   `POST /v1/sandbox` has no key, so it counts against the caller's IP
   (`ip:<address>`, from `X-Forwarded-For`). `GET /v1/health` isn't counted.
-  A request that fails authentication isn't counted either.
+  A request that fails authentication isn't counted either, and neither are the
+  dashboard's in-process calls (`actor.type === "user"`): one page load can make
+  dozens of them, and they need a signed-in session anyway.
 - **Storage:** the `rate_limits` table, one row per bucket per window. Each
   request does a single upsert (`INSERT ... ON CONFLICT DO UPDATE SET count =
   count + 1 RETURNING count`), so concurrent requests can't lose counts.

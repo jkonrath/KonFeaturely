@@ -46,6 +46,7 @@ There are two repos:
 | Tests | Vitest 3 (pinned to 3.x; npm 10 crashes on Vitest 4's peer deps), Ajv for contract checks |
 | Sign-in | Better Auth 1.7 (email links and GitHub), with its Drizzle adapter on our tables |
 | Email | Resend's HTTP API, called with `fetch` (no SDK) |
+| Dashboard UI | React server components and server actions, Tailwind CSS 4 (via `@tailwindcss/postcss`), and our own small components in `app/app/_ui/` (shadcn/ui style, no Radix) |
 | CI | GitHub Actions, `.github/workflows/ci.yml` |
 
 ## Repository layout
@@ -54,9 +55,13 @@ There are two repos:
 | --- | --- |
 | `openapi/konfeaturely.yaml` | The spec. It's the source of truth for every endpoint, schema, and error code. Each deploy serves it at `/openapi.yaml` (copied to the gitignored `public/openapi.yaml` by `npm run spec:copy`). |
 | `app/v1/[[...route]]/route.ts` | The only Next.js route that matters: it hands every `/v1/*` request to the Hono app. |
-| `app/page.tsx`, `app/layout.tsx` | A minimal landing page. |
+| `app/layout.tsx`, `app/globals.css` | The root layout and Tailwind. |
+| `app/(site)/` | The public pages in one narrow column: the landing page, sign-in, first-run setup (claim a sandbox or create an organization), and accepting an invitation (`invite/[token]/`). The `(site)` folder doesn't appear in URLs. |
 | `app/api/auth/[...all]/route.ts` | Hands `/api/auth/*` to Better Auth (sign-in links, the GitHub callback, sessions). Not part of the public API or the spec. |
-| `app/sign-in/`, `app/welcome/`, `app/invite/[token]/`, `app/app/` | Sign-in, first-run setup (claim a sandbox or create an organization), accepting an invitation, and a placeholder dashboard home. |
+| `app/app/` | The dashboard. `/app/{org}/projects/{project}/flags` and so on; see [.claude/docs/dashboard.md](.claude/docs/dashboard.md). `actions.ts` holds every server action, `_ui/` the components. |
+| `src/dashboard/api.ts` | `callApi()`: the dashboard's in-process calls to the API as the signed-in member. |
+| `src/dashboard/context.ts` | `requireMember(orgId)`: the signed-in member, their organization, and the API auth to act as them. |
+| `src/dashboard/types.ts` | The API's response shapes, as the dashboard reads them. |
 | `src/auth/auth.ts` | `getAuth()`, the Better Auth instance. |
 | `src/auth/config.ts` | Sign-in settings read from the environment, each with a safe fallback. |
 | `src/auth/session.ts` | `currentUser()`, `requireUser()`, and `signOut()` for server components and actions. |
@@ -64,7 +69,7 @@ There are two repos:
 | `src/api/app.ts` | Builds the Hono app: request IDs, auth middleware, route registration, 400/404/500 handling. |
 | `src/api/routes/` | One file per resource. Each exports a `register*` function that adds its routes. |
 | `src/api/auth.ts` | API key auth middleware, key generation, and `authorize()` / `authorizeConfigChange()`, which turn a failed permission check into a 403. |
-| `src/auth/permissions.ts` | The permissions module: roles, actions, `can(role, action)`, and the protected-environment check. Shared by the API and (later) the dashboard. |
+| `src/auth/permissions.ts` | The permissions module: roles, actions, `can(role, action)`, and the protected-environment check. Shared by the API and the dashboard. |
 | `src/email/send.ts` | `sendEmail()` through Resend. Logs the email instead when `RESEND_API_KEY` is unset, and collects it in `outbox` under Vitest. |
 | `src/email/invitations.ts` | The invitation and sign-in emails. |
 | `src/api/errors.ts` | `ApiError` and the error response shape. Error types and codes mirror the spec's enums. |
@@ -123,6 +128,19 @@ There are two repos:
    become a 400 with `missing_parameter` or `invalid_parameter`. Anything else is
    logged with the request ID and returned as a 500 `internal_error`.
 
+### The dashboard
+
+The dashboard (`app/app/`) never touches the database for flags, environments, or
+anything else the API covers. Pages and server actions call the API in process
+with `callApi()` from `src/dashboard/api.ts`, acting as the signed-in member: the
+member's auth goes in Hono's `env` (`dashboardAuth`), and `authenticate` uses it
+instead of an API key. Network requests can't set `env`, because the Next.js
+route passes none. So the dashboard gets the API's validation, role checks,
+environment protection, audit events (with a `user` actor), and webhooks, and
+can't do anything the API wouldn't allow. Dashboard calls skip rate limits.
+Every page and server action starts with `requireMember(orgId)`, which returns a
+404 to non-members. See [.claude/docs/dashboard.md](.claude/docs/dashboard.md).
+
 ### Multi-tenancy
 
 Every organization is an isolated tenant. A sandbox is an organization nobody
@@ -135,7 +153,8 @@ their project). The `find*` helpers in `src/api/resolve.ts` do this; use them.
 ### Roles and permissions
 
 Server keys have a role (`admin`, `editor`, or `viewer`; a null stored role
-means `admin`). Members have one of those or `owner`. `src/auth/permissions.ts`
+means `admin`). Members have one of those or `owner`, and dashboard requests
+carry the member's role. `src/auth/permissions.ts`
 maps each action to the lowest role that can take it, and it must match the
 "Roles and permissions" table in the spec's overview. Every handler that writes,
 or reads webhooks, API keys, or invitations, starts with `authorize(c, action)`.
@@ -311,8 +330,11 @@ the API side (organization, members, invitations, key roles, environment
 protection, the org audit log) and sign-in (email links and GitHub, claiming a
 sandbox, creating an organization, accepting an invitation). Sign-in methods only
 appear once their environment variables are set; see
-[.claude/docs/auth.md](.claude/docs/auth.md). Still to come: the dashboard pages
-(`/app` is a placeholder) and the screenshot script.
+[.claude/docs/auth.md](.claude/docs/auth.md). The dashboard has projects, flags
+(with per-environment switches), the flag editor (rules and rollouts), and
+environments with protection. Still to come: the dashboard pages for API keys,
+webhooks, members and invitations, the audit log, and organization settings,
+then the screenshot script.
 See [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md).
 
 Planned:
@@ -331,4 +353,5 @@ decision that needs more than a paragraph here, and link it below.
 - [.claude/docs/webhooks-events.md](.claude/docs/webhooks-events.md): audit events, webhook signing, deliveries, and how retries run without cron.
 - [.claude/docs/rate-limits-idempotency.md](.claude/docs/rate-limits-idempotency.md): how requests are counted and how idempotent replays work.
 - [.claude/docs/auth.md](.claude/docs/auth.md): sign-in with Better Auth, the claim and invitation flows, email, and the one-time setup for Resend and GitHub.
+- [.claude/docs/dashboard.md](.claude/docs/dashboard.md): how the dashboard calls the API as a member, its pages, and how to add one.
 - [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md): Phase 2 design decisions (organizations, roles, protection) and the order of work.

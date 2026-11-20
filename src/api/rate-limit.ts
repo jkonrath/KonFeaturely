@@ -13,10 +13,12 @@ const WINDOW_MS = 60_000;
  * Fixed one-minute windows, counted in the database so every serverless
  * instance shares the same count. Authenticated requests count against their
  * API key; POST /v1/sandbox counts against the caller's IP address.
- * GET /v1/health isn't limited.
+ * GET /v1/health isn't limited, and neither are the dashboard's in-process
+ * calls (a page can make dozens at once, and sign-in has its own limits).
  */
 export const rateLimit: MiddlewareHandler<AppEnv> = async (c, next) => {
   const auth = c.get("auth");
+  if (auth?.actor.type === "user") return next();
   const ip = clientIp(c);
   // Requests without a key or an IP (only the public routes, in tests) aren't counted.
   const bucket = auth ? `key:${auth.keyId}` : ip && c.req.method === "POST" ? `ip:${ip}` : null;

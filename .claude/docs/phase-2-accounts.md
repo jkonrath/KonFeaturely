@@ -19,9 +19,13 @@ Each step is its own PR, and Jon reviews each one before the next starts.
    through Resend, sign-up that claims a sandbox, and the page that accepts an
    invitation. Jon chose both sign-in methods: email link and GitHub. See
    [auth.md](auth.md).
-4. **Dashboard** pages: flags, flag detail with the rules and rollout editor,
-   environments and protection, API keys, webhooks, members, audit log, settings.
-   The dashboard checks permissions with the same `can()` the API uses.
+4. **Dashboard**, in two PRs. The dashboard calls the API in process as the
+   signed-in member, so the API's permission checks apply unchanged (see
+   [dashboard.md](dashboard.md)).
+   - 4a (this step): the shell, projects, flags with per-environment switches,
+     the flag editor with rules and rollouts, and environments with protection.
+   - 4b: API keys, webhooks, members and invitations, the audit log, and
+     organization settings.
 5. **Screenshots**: a Playwright script that seeds demo data and captures the
    dashboard for the docs.
 

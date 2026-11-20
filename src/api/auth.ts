@@ -22,6 +22,14 @@ export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {
   const route = `${c.req.method} ${c.req.path.replace(/\/+$/, "")}`;
   if (PUBLIC_ROUTES.has(route) || c.req.method === "OPTIONS") return next();
 
+  // The dashboard calls the app in process as a signed-in member, after checking
+  // the membership itself. Network requests have no env, so they can't set this.
+  const dashboardAuth = (c.env as AppEnv["Bindings"] | undefined)?.dashboardAuth;
+  if (dashboardAuth) {
+    c.set("auth", dashboardAuth);
+    return next();
+  }
+
   const header = c.req.header("Authorization");
   if (!header) {
     throw new ApiError("authentication_error", "missing_api_key", "Send an API key in the Authorization header: `Authorization: Bearer kf_sk_...`.");
@@ -67,8 +75,12 @@ export function keyRole(key: { type: "server" | "client"; role: "admin" | "edito
   return key.type === "server" ? (key.role ?? "admin") : null;
 }
 
-function roleError(action: Action): never {
+function roleError(auth: Auth, action: Action): never {
   const needed = minimumRole(action);
+  if (auth.actor.type === "user") {
+    const what = needed === "owner" ? "Only an owner can do this." : `This needs the ${needed} role or higher.`;
+    throw new ApiError("permission_error", "insufficient_role", `Your role in this organization isn't allowed to do this. ${what}`);
+  }
   const what = needed === "owner" ? "Only an owner can do this, in the dashboard." : `This needs the ${needed} role or higher.`;
   throw new ApiError("permission_error", "insufficient_role", `This API key's role isn't allowed to do this. ${what}`);
 }
@@ -76,7 +88,7 @@ function roleError(action: Action): never {
 /** Throws a 403 `insufficient_role` unless the request's key can take the action. */
 export function authorize(c: Context<AppEnv>, action: Action): Auth {
   const auth = c.var.auth;
-  if (!auth.role || !can(auth.role, action)) roleError(action);
+  if (!auth.role || !can(auth.role, action)) roleError(auth, action);
   return auth;
 }
 
@@ -84,7 +96,7 @@ export function authorize(c: Context<AppEnv>, action: Action): Auth {
 export function authorizeConfigChange(c: Context<AppEnv>, env: { key: string; protected: boolean; allowedRoles: ("admin" | "editor")[] }) {
   const role = c.var.auth.role;
   const result = role ? checkConfigChange(role, env) : "role";
-  if (result === "role") roleError("configs.write");
+  if (result === "role") roleError(c.var.auth, "configs.write");
   if (result === "protected") {
     throw new ApiError(
       "permission_error",
