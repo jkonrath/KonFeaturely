@@ -15,7 +15,8 @@
     "preview:spec": "redocly preview-docs openapi/konfeaturely.yaml",
     "spec:copy": "node -e \"require('fs').mkdirSync('public',{recursive:true});require('fs').copyFileSync('openapi/konfeaturely.yaml','public/openapi.yaml')\"",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "screenshots": "node scripts/screenshots.mjs"
   },
   "devDependencies": {
     "@redocly/cli": "^1.34.0",
@@ -26,6 +27,7 @@
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "drizzle-kit": "^0.31.11",
+    "playwright": "^1.63.0",
     "tailwindcss": "^4.3.4",
     "typescript": "^5.9.0",
     "vitest": "^3.2.4",

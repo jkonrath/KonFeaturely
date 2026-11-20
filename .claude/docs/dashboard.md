@@ -99,3 +99,7 @@ output, so a Playwright script can sign in: build, run
 `BETTER_AUTH_URL=http://localhost:3100 npx next start -p 3100 > next.log`, create
 a sandbox with `POST /v1/sandbox`, sign in at `/sign-in`, read the link from
 `next.log`, and claim the sandbox at `/welcome` with its server key.
+
+`scripts/screenshots.mjs` does all of this and visits every page; it's the
+quickest check that a dashboard change didn't break a flow. See
+[screenshots.md](screenshots.md).
