@@ -44,6 +44,7 @@ There are two repos:
 | ORM and migrations | Drizzle ORM and drizzle-kit |
 | API contract | OpenAPI 3.1, `openapi/konfeaturely.yaml`, linted with Redocly CLI |
 | Tests | Vitest 3 (pinned to 3.x; npm 10 crashes on Vitest 4's peer deps), Ajv for contract checks |
+| Screenshots | Playwright (Chromium), in `scripts/screenshots.mjs` |
 | Sign-in | Better Auth 1.7 (email links and GitHub), with its Drizzle adapter on our tables |
 | Email | Resend's HTTP API, called with `fetch` (no SDK) |
 | Dashboard UI | React server components and server actions, Tailwind CSS 4 (via `@tailwindcss/postcss`), and our own small components in `app/app/_ui/` (shadcn/ui style, no Radix) |
@@ -94,6 +95,8 @@ There are two repos:
 | `tests/` | Vitest tests and the contract checker. |
 | `tests/live/` | The live contract suite, run against a deployed URL (`npm run test:live`). |
 | `.github/workflows/live-contract.yml` | Runs the live suite after every production deploy. |
+| `scripts/screenshots.mjs` | Captures every dashboard page with demo data (`npm run screenshots`). Output goes to the gitignored `screenshots/`. |
+| `.github/workflows/screenshots.yml` | Runs the screenshot script by hand from the Actions tab and attaches the PNGs to the run. |
 | `.claude/docs/` | Deeper notes for agents. See [Further docs](#further-docs). |
 
 ## Architecture
@@ -312,6 +315,7 @@ npm install
 npm run db:migrate   # creates ./local.db
 npm run dev          # http://localhost:3000/v1/health
 npm run preview:spec # browse the spec as reference docs
+npm run build && npm run screenshots  # dashboard screenshots in ./screenshots
 ```
 
 Vercel preview URLs (`*.vercel.app`) aren't reachable from Claude's cloud
@@ -326,7 +330,7 @@ environments, flags (including archive and unarchive), flag configs (including
 toggle), evaluation, webhooks (signed deliveries, retries, test events), and
 audit events, plus rate limits and idempotency keys.
 
-In progress, **Phase 2** (accounts, organizations, roles, and a dashboard). Done:
+**Phase 2** (accounts, organizations, roles, and a dashboard) is done:
 the API side (organization, members, invitations, key roles, environment
 protection, the org audit log) and sign-in (email links and GitHub, claiming a
 sandbox, creating an organization, accepting an invitation). Sign-in methods only
@@ -334,8 +338,9 @@ appear once their environment variables are set; see
 [.claude/docs/auth.md](.claude/docs/auth.md). The dashboard covers everything
 the API does: projects, flags, the flag editor (rules and rollouts),
 environments and protection, webhooks, API keys, members and invitations
-(including making owners), the audit log, and organization settings. Still to
-come: the screenshot script.
+(including making owners), the audit log, and organization settings.
+`npm run screenshots` captures every dashboard page for the docs; see
+[.claude/docs/screenshots.md](.claude/docs/screenshots.md).
 See [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md).
 
 Planned:
@@ -355,4 +360,5 @@ decision that needs more than a paragraph here, and link it below.
 - [.claude/docs/rate-limits-idempotency.md](.claude/docs/rate-limits-idempotency.md): how requests are counted and how idempotent replays work.
 - [.claude/docs/auth.md](.claude/docs/auth.md): sign-in with Better Auth, the claim and invitation flows, email, and the one-time setup for Resend and GitHub.
 - [.claude/docs/dashboard.md](.claude/docs/dashboard.md): how the dashboard calls the API as a member, its pages, and how to add one.
+- [.claude/docs/screenshots.md](.claude/docs/screenshots.md): the dashboard screenshot script, its demo data, and the Actions workflow that runs it.
 - [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md): Phase 2 design decisions (organizations, roles, protection) and the order of work.

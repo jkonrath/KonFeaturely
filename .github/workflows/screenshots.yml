@@ -1,0 +1,26 @@
+name: Dashboard screenshots
+
+# Run by hand from the Actions tab. It builds the app, captures every dashboard
+# page with demo data (scripts/screenshots.mjs), and attaches the PNGs to the run
+# as a "dashboard-screenshots" zip.
+on:
+  workflow_dispatch:
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run screenshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-screenshots
+          path: screenshots/
+          retention-days: 30

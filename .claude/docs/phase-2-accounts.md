@@ -29,8 +29,9 @@ Each step is its own PR, and Jon reviews each one before the next starts.
      and organization settings. Changing an owner's role (`PATCH
      /v1/members/{member}` now accepts `owner`, for owners only) and the
      `last_owner` guard landed with it.
-5. **Screenshots**: a Playwright script that seeds demo data and captures the
-   dashboard for the docs.
+5. **Screenshots** (done): `scripts/screenshots.mjs` seeds demo data and
+   captures every dashboard page for the docs. See
+   [screenshots.md](screenshots.md).
 
 ## Decisions
 

@@ -7,3 +7,4 @@ local.db*
 next-env.d.ts
 *.tsbuildinfo
 public/openapi.yaml
+screenshots/
