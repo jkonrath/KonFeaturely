@@ -32,6 +32,7 @@ export type ErrorCode =
   | "organization_not_claimed"
   | "last_server_key"
   | "last_environment"
+  | "last_owner"
   | "variation_in_use"
   | "idempotency_key_in_use"
   | "unknown_variation"

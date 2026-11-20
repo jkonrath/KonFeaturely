@@ -71,6 +71,32 @@ describe("dashboard calls to the API", () => {
     expect(byKey.json.error.code).toBe("environment_protected");
   });
 
+  it("lets owners make owners, and never leaves an organization without one", async () => {
+    const o = await orgWithMember("owner");
+    const self = `/v1/members/${o.auth.keyId}`;
+    const demote = await app.request(self, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role: "admin" }) }, { dashboardAuth: o.auth });
+    expect(demote.status).toBe(409);
+    expect(await checkResponse("/v1/members/{member}", "PATCH", demote.clone())).toEqual([]);
+    expect(((await demote.json()) as { error: { code: string } }).error.code).toBe("last_owner");
+    const leave = await callApi(o.auth, "DELETE", self);
+    expect(leave.ok || leave.error.code).toBe("last_owner");
+
+    // Add a second person, promote them, and then the first owner can step down.
+    const now = new Date();
+    const user = { id: newId("usr"), name: "Sam", email: `${newId("u").toLowerCase()}@acme.example`, emailVerified: true, image: null, createdAt: now, updatedAt: now };
+    const member = { id: newId("mem"), sandboxId: o.orgId, userId: user.id, role: "editor" as const, createdAt: now, updatedAt: now };
+    await getDb().batch([getDb().insert(users).values(user), getDb().insert(members).values(member)]);
+    const promote = await app.request(`/v1/members/${member.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role: "owner" }) }, { dashboardAuth: o.auth });
+    expect(promote.status).toBe(200);
+    expect(await checkResponse("/v1/members/{member}", "PATCH", promote.clone())).toEqual([]);
+    expect((await callApi(o.auth, "PATCH", self, { role: "admin" })).ok).toBe(true);
+
+    // An admin member still can't make owners.
+    const admin = await orgWithMember("admin");
+    const tryOwner = await callApi(admin.auth, "PATCH", `/v1/members/${admin.auth.keyId}`, { role: "owner" });
+    expect(tryOwner.ok || tryOwner.error.code).toBe("insufficient_role");
+  });
+
   it("keeps members inside their own organization", async () => {
     const a = await orgWithMember("owner");
     const b = await newSandbox();

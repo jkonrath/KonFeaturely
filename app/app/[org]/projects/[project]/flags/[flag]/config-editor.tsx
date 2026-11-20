@@ -401,7 +401,7 @@ function RolloutEditor({
           <span className="whitespace-nowrap text-zinc-600">Bucket by</span>
           <Input
             aria-label={`${label}: bucket by`}
-            className="max-w-40 font-mono"
+            className="w-40 font-mono"
             value={rollout.bucket_by ?? "key"}
             disabled={readOnly}
             onChange={(e) => onChange({ ...rollout, bucket_by: e.target.value })}

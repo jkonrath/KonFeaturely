@@ -470,8 +470,10 @@ paths:
       operationId: updateMember
       summary: Change a member's role
       description: |
-        Changes a member's role. Needs the admin role. An API key can't make anyone an
-        owner or change an owner's role; only an owner can, in the dashboard.
+        Changes a member's role. Needs the admin role. Making someone an owner, or
+        changing an owner's role, needs the owner role, so an API key can't do it;
+        only an owner can, in the dashboard. An organization always keeps at least
+        one owner.
       tags: [Members]
       requestBody:
         required: true
@@ -505,6 +507,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LastOwner'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     delete:
@@ -513,7 +517,8 @@ paths:
       description: |
         Removes someone from the organization. They lose access to its dashboard right
         away. API keys don't belong to members, so every key keeps working. Needs the
-        admin role, and an API key can't remove an owner.
+        admin role, and an API key can't remove an owner. The last owner can't be
+        removed.
       tags: [Members]
       responses:
         '204':
@@ -524,6 +529,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LastOwner'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -2831,6 +2838,19 @@ components:
               message: A flag with key "dark-mode" already exists in this project.
               param: key
               request_id: req_9Pc4Wm7KxNb2
+    LastOwner:
+      description: The change would leave the organization without an owner.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: conflict_error
+              code: last_owner
+              message: An organization needs at least one owner. Make someone else an owner first.
+              param: null
+              request_id: req_4Kd8Rn2WvLp6
     UnprocessableEntity:
       description: |
         The request was well formed, but its values don't make sense together, or its
@@ -3044,7 +3064,8 @@ components:
       additionalProperties: false
       properties:
         role:
-          $ref: '#/components/schemas/KeyRole'
+          $ref: '#/components/schemas/Role'
+          description: The new role. Only owners can set `owner`.
 
     MemberList:
       allOf:
@@ -4012,6 +4033,7 @@ components:
         - organization_not_claimed
         - last_server_key
         - last_environment
+        - last_owner
         - variation_in_use
         - idempotency_key_in_use
         - unknown_variation
@@ -4045,6 +4067,7 @@ components:
         | `organization_not_claimed` | 409 | An unclaimed sandbox can't invite members. Claim it first. |
         | `last_server_key` | 409 | You can't revoke the last active server key. |
         | `last_environment` | 409 | You can't delete a project's last environment. |
+        | `last_owner` | 409 | You can't remove or demote an organization's last owner. |
         | `variation_in_use` | 409 | A flag config still uses the variation you tried to remove. |
         | `idempotency_key_in_use` | 409 | A request with this idempotency key is still in progress. |
         | `unknown_variation` | 422 | A config, rule, or rollout names a variation the flag doesn't have. |

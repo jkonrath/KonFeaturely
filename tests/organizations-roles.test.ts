@@ -209,7 +209,9 @@ describe("members", () => {
     expect(upd.json.role).toBe("admin");
 
     const toOwner = await contract("PATCH", MEMBER, `${MEMBERS}/${member.id}`, { key: s.server, body: { role: "owner" } });
-    expect(toOwner.status).toBe(400);
+    // Only owners can make owners, and keys are never owners.
+    expect(toOwner.status).toBe(403);
+    expect(toOwner.json.error.code).toBe("insufficient_role");
     const ownerChange = await contract("PATCH", MEMBER, `${MEMBERS}/${owner.member.id}`, { key: s.server, body: { role: "viewer" } });
     expect(ownerChange.status).toBe(403);
     expect(ownerChange.json.error.code).toBe("insufficient_role");

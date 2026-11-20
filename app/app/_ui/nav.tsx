@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { cx } from "./ui";
 
 /** The sidebar: the organization's projects, each with its pages. */
-export function ProjectNav({ org, projects }: { org: string; projects: { key: string; name: string }[] }) {
+export function ProjectNav({ org, projects, admin }: { org: string; projects: { key: string; name: string }[]; admin: boolean }) {
   const path = usePathname();
   const base = `/app/${org}`;
   const item = (href: string, label: string, exact = false) => {
@@ -36,6 +36,7 @@ export function ProjectNav({ org, projects }: { org: string; projects: { key: st
                   <div className="mt-0.5 space-y-0.5 pl-2">
                     {item(`${base}/projects/${p.key}/flags`, "Flags")}
                     {item(`${base}/projects/${p.key}/environments`, "Environments")}
+                    {admin ? item(`${base}/projects/${p.key}/webhooks`, "Webhooks") : null}
                   </div>
                 ) : null}
               </li>
@@ -46,6 +47,10 @@ export function ProjectNav({ org, projects }: { org: string; projects: { key: st
       <div>
         <p className="px-2.5 pb-1 text-xs font-medium tracking-wide text-zinc-500 uppercase">Organization</p>
         {item(`${base}/projects`, "All projects", true)}
+        {item(`${base}/members`, "Members")}
+        {admin ? item(`${base}/api-keys`, "API keys") : null}
+        {item(`${base}/audit-log`, "Audit log")}
+        {item(`${base}/settings`, "Settings")}
       </div>
     </nav>
   );
