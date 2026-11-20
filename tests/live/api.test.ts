@@ -254,6 +254,18 @@ describe(`live API at ${BASE_URL}`, () => {
     expect(types).toContain("api_key.created");
   });
 
+  it("serves the sign-in page and the auth routes", async () => {
+    const page = await fetch(`${BASE_URL}/sign-in`);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("Sign in to KonFeaturely");
+    const session = await fetch(`${BASE_URL}/api/auth/get-session`);
+    expect(session.status).toBe(200);
+    expect(await session.json()).toBeNull();
+    const dashboard = await fetch(`${BASE_URL}/app`, { redirect: "manual" });
+    expect(dashboard.status).toBe(307);
+    expect(dashboard.headers.get("location")).toContain("/sign-in");
+  });
+
   it("cleans up", async () => {
     const hook = await contract("DELETE", "/v1/projects/{project}/webhooks/{webhook}", `/v1/projects/${project}/webhooks/${hookId}`, { key: ops });
     expect(hook.status).toBe(204);

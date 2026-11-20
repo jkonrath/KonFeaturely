@@ -44,6 +44,8 @@ There are two repos:
 | ORM and migrations | Drizzle ORM and drizzle-kit |
 | API contract | OpenAPI 3.1, `openapi/konfeaturely.yaml`, linted with Redocly CLI |
 | Tests | Vitest 3 (pinned to 3.x; npm 10 crashes on Vitest 4's peer deps), Ajv for contract checks |
+| Sign-in | Better Auth 1.7 (email links and GitHub), with its Drizzle adapter on our tables |
+| Email | Resend's HTTP API, called with `fetch` (no SDK) |
 | CI | GitHub Actions, `.github/workflows/ci.yml` |
 
 ## Repository layout
@@ -53,11 +55,18 @@ There are two repos:
 | `openapi/konfeaturely.yaml` | The spec. It's the source of truth for every endpoint, schema, and error code. Each deploy serves it at `/openapi.yaml` (copied to the gitignored `public/openapi.yaml` by `npm run spec:copy`). |
 | `app/v1/[[...route]]/route.ts` | The only Next.js route that matters: it hands every `/v1/*` request to the Hono app. |
 | `app/page.tsx`, `app/layout.tsx` | A minimal landing page. |
+| `app/api/auth/[...all]/route.ts` | Hands `/api/auth/*` to Better Auth (sign-in links, the GitHub callback, sessions). Not part of the public API or the spec. |
+| `app/sign-in/`, `app/welcome/`, `app/invite/[token]/`, `app/app/` | Sign-in, first-run setup (claim a sandbox or create an organization), accepting an invitation, and a placeholder dashboard home. |
+| `src/auth/auth.ts` | `getAuth()`, the Better Auth instance. |
+| `src/auth/config.ts` | Sign-in settings read from the environment, each with a safe fallback. |
+| `src/auth/session.ts` | `currentUser()`, `requireUser()`, and `signOut()` for server components and actions. |
+| `src/auth/accounts.ts` | `claimSandbox()`, `createOrganization()`, `acceptInvitation()`, `listMemberships()`. No HTTP code. |
 | `src/api/app.ts` | Builds the Hono app: request IDs, auth middleware, route registration, 400/404/500 handling. |
 | `src/api/routes/` | One file per resource. Each exports a `register*` function that adds its routes. |
 | `src/api/auth.ts` | API key auth middleware, key generation, and `authorize()` / `authorizeConfigChange()`, which turn a failed permission check into a 403. |
 | `src/auth/permissions.ts` | The permissions module: roles, actions, `can(role, action)`, and the protected-environment check. Shared by the API and (later) the dashboard. |
-| `src/email/invitations.ts` | Sends invitation emails. A logging stub until email is set up. |
+| `src/email/send.ts` | `sendEmail()` through Resend. Logs the email instead when `RESEND_API_KEY` is unset, and collects it in `outbox` under Vitest. |
+| `src/email/invitations.ts` | The invitation and sign-in emails. |
 | `src/api/errors.ts` | `ApiError` and the error response shape. Error types and codes mirror the spec's enums. |
 | `src/api/schemas.ts` | Zod versions of the spec's request schemas. |
 | `src/api/format.ts` | Turns database rows into the spec's response shapes (snake_case, ISO 8601 times). |
@@ -170,7 +179,8 @@ Defined in `src/db/schema.ts`. All tables are SQLite; JSON columns are stored as
 | Table | Key columns | Notes |
 | --- | --- | --- |
 | `sandboxes` | `id`, `slug`, `name`, `claimed_at`, `created_at`, `updated_at`, `expires_at` | The organizations table (the name stays for deploy safety). An unclaimed sandbox lives 7 days (`SANDBOX_LIFETIME_MS` in `routes/sandbox.ts`); a claimed one never expires. Unique on `slug`. |
-| `users` | `id`, `email`, `name`, `email_verified`, `image` | Shaped like Better Auth's user model. Unique on `email`. |
+| `users` | `id`, `email`, `name`, `email_verified`, `image` | Better Auth's user model. Unique on `email`. |
+| `sessions`, `accounts`, `verifications`, `auth_rate_limits` | | Better Auth's own tables (sign-in sessions, linked GitHub accounts, emailed-link tokens, sign-in rate limits). Only Better Auth reads and writes them. |
 | `members` | `id`, `sandbox_id`, `user_id`, `role` | One row per person per organization. Unique on (`sandbox_id`, `user_id`). |
 | `invitations` | `id`, `sandbox_id`, `email`, `role`, `token_hash`, `inviter_*`, `expires_at`, `accepted_at`, `revoked_at` | Status is worked out from the timestamps. Lives 7 days. |
 | `api_keys` | `id`, `sandbox_id`, `type` (`server` or `client`), `role`, `prefix`, `secret_hash`, `revoked_at` | Unique on `secret_hash`. A sandbox can't revoke its last server key. |
@@ -233,6 +243,11 @@ See [.claude/docs/evaluation.md](.claude/docs/evaluation.md) for the details.
 | `TURSO_DATABASE_URL` | Vercel (all environments) | The Turso database, such as `libsql://<db>.turso.io`. Leave unset locally to use `./local.db`. |
 | `TURSO_AUTH_TOKEN` | Vercel (all environments) | Turso auth token. Not needed for a local file. |
 | `VERCEL` | Set by Vercel | `getDb()` uses it to refuse the local-file fallback on Vercel. |
+| `RESEND_API_KEY` | Vercel (optional) | Sends sign-in and invitation emails. Without it, email sign-in is hidden on Vercel and emails are logged locally. |
+| `EMAIL_FROM` | Vercel (optional) | The sender. Defaults to Resend's test sender, which only delivers to the Resend account's own address. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Vercel (optional) | Turn on "Continue with GitHub". |
+| `BETTER_AUTH_SECRET` | Vercel (optional) | Signs session cookies. Defaults to a hash of `TURSO_AUTH_TOKEN`. |
+| `BETTER_AUTH_URL` | Optional | The site's public URL. Defaults to Vercel's URL for the deploy, or `http://localhost:3000`. |
 
 `.env.example` lists the variables. `.env*` files are gitignored; never commit secrets.
 
@@ -244,6 +259,8 @@ npm run typecheck   # tsc --noEmit
 npm run lint:spec   # Redocly: lint the spec and check every example against its schema
 ```
 
+- `.npmrc` sets `legacy-peer-deps`, because Better Auth lists optional peers
+  (SvelteKit and others) whose own peers clash with Vitest 3 under npm 10.
 - `tests/setup.ts` gives each test file a fresh temporary SQLite database with
   every migration applied, so tests need no setup and don't touch `local.db`.
 - Tests call the Hono app in process (`app.request`). No server runs.
@@ -289,12 +306,13 @@ environments, flags (including archive and unarchive), flag configs (including
 toggle), evaluation, webhooks (signed deliveries, retries, test events), and
 audit events, plus rate limits and idempotency keys.
 
-In progress, **Phase 2** (accounts, organizations, roles, and a dashboard). The API
-side is done: organization, members, invitations, key roles, environment
-protection, and the org audit log all work with API keys. Still to come: sign-up
-and sign-in (which is how a sandbox gets claimed and members join), invitation
-emails, and the dashboard. Until sign-up exists, no organization is claimed, so
-`POST /v1/invitations` always returns `organization_not_claimed` outside tests.
+In progress, **Phase 2** (accounts, organizations, roles, and a dashboard). Done:
+the API side (organization, members, invitations, key roles, environment
+protection, the org audit log) and sign-in (email links and GitHub, claiming a
+sandbox, creating an organization, accepting an invitation). Sign-in methods only
+appear once their environment variables are set; see
+[.claude/docs/auth.md](.claude/docs/auth.md). Still to come: the dashboard pages
+(`/app` is a placeholder) and the screenshot script.
 See [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md).
 
 Planned:
@@ -312,4 +330,5 @@ decision that needs more than a paragraph here, and link it below.
 - [.claude/docs/live-contract-tests.md](.claude/docs/live-contract-tests.md): the live contract suite, its CI workflow, and the published spec URL.
 - [.claude/docs/webhooks-events.md](.claude/docs/webhooks-events.md): audit events, webhook signing, deliveries, and how retries run without cron.
 - [.claude/docs/rate-limits-idempotency.md](.claude/docs/rate-limits-idempotency.md): how requests are counted and how idempotent replays work.
+- [.claude/docs/auth.md](.claude/docs/auth.md): sign-in with Better Auth, the claim and invitation flows, email, and the one-time setup for Resend and GitHub.
 - [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md): Phase 2 design decisions (organizations, roles, protection) and the order of work.
