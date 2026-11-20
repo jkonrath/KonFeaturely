@@ -75,7 +75,11 @@ If GitHub sign-in fails, the person lands back on `/sign-in` with an
 `?error=` code and a message. `invalid_code` means GitHub refused to exchange
 the sign-in code for a token, which almost always means `GITHUB_CLIENT_SECRET`
 doesn't match the OAuth app (generate a new secret on GitHub, paste it into
-Vercel, and redeploy). The Vercel function log has GitHub's own error next to
+Vercel, and redeploy). `state_mismatch` means the browser came back from GitHub
+with a sign-in attempt the site has no record of: an old tab, a double click,
+or more than 10 minutes on GitHub. Trying again from `/sign-in` fixes it. Errors
+that can't be traced to an attempt use `onAPIError.errorURL`, which is also
+`/sign-in`. The Vercel function log has GitHub's own error next to
 "GitHub OAuth token exchange failed". Settings are trimmed, so a stray space or
 newline pasted with a value doesn't matter.
 
