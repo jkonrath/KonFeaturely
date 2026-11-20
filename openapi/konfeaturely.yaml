@@ -1812,7 +1812,8 @@ paths:
       description: |
         Turns a flag on or off in one environment without touching its rules or rollout.
         Send `enabled` to set the state explicitly. Leave the body out to flip the
-        current state.
+        current state. An empty body sent with `Content-Type: application/json`
+        counts as no body.
 
         This is the kill switch: turning a flag off makes every evaluation return the off
         variation right away.

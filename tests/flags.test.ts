@@ -194,6 +194,18 @@ describe("flag configs", () => {
     expect(explicit.json.enabled).toBe(false);
   });
 
+  it("treats an empty JSON body on toggle as no body", async () => {
+    const s = await newSandbox();
+    const path = "/v1/projects/demo/flags/dark-mode/environments/production/toggle";
+    // What many SDKs send: the JSON content type with nothing after it.
+    const empty = await contract("POST", `${CONFIG}/toggle`, path, { key: s.server, headers: { "Content-Type": "application/json" } });
+    expect(empty.json.enabled).toBe(true);
+    const blank = await contract("POST", `${CONFIG}/toggle`, path, { key: s.server, body: "  " });
+    expect(blank.json.enabled).toBe(false);
+    const broken = await contract("POST", `${CONFIG}/toggle`, path, { key: s.server, body: "{" });
+    expect(broken.json.error.code).toBe("invalid_json");
+  });
+
   it("returns 404 for an unknown environment", async () => {
     const s = await newSandbox();
     const { json } = await contract("GET", CONFIG, "/v1/projects/demo/flags/dark-mode/environments/prod", { key: s.server });
