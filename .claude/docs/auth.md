@@ -41,7 +41,7 @@ All in `src/auth/accounts.ts`, called from server actions in `app/`:
   the person to sign in with the invited address, then `acceptInvitation()` adds
   the member with the invited role and records `member.added`. The token is only
   in the email; the database has its SHA-256.
-- **`/app`** is a placeholder that lists the person's organizations.
+- **`/app`** is the dashboard. It opens the person's first organization; see [dashboard.md](dashboard.md).
 
 Events from these flows have a `user` actor.
 

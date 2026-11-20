@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import "./globals.css";
 
 export const metadata: Metadata = {
   title: "KonFeaturely",
@@ -9,17 +10,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body
-        style={{
-          fontFamily: "system-ui, sans-serif",
-          maxWidth: 640,
-          margin: "0 auto",
-          padding: "48px 16px",
-          lineHeight: 1.5,
-        }}
-      >
-        {children}
-      </body>
+      <body className="bg-white font-sans text-zinc-900 antialiased">{children}</body>
     </html>
   );
 }
