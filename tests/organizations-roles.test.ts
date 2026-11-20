@@ -36,8 +36,12 @@ async function claim(s: Sandbox) {
   return { id, owner };
 }
 
+// Members list oldest first, so each one gets a later time even within one millisecond.
+let clock = Date.now();
+
 async function addMember(orgId: string, role: "owner" | "admin" | "editor" | "viewer", email = `${newId("u").toLowerCase()}@acme.example`) {
-  const now = new Date();
+  clock = Math.max(clock + 1, Date.now());
+  const now = new Date(clock);
   const user = { id: newId("usr"), name: "Test Person", email, emailVerified: true, image: null, createdAt: now, updatedAt: now };
   const member = { id: newId("mem"), sandboxId: orgId, userId: user.id, role, createdAt: now, updatedAt: now };
   const db = getDb();
@@ -209,7 +213,9 @@ describe("members", () => {
     expect(upd.json.role).toBe("admin");
 
     const toOwner = await contract("PATCH", MEMBER, `${MEMBERS}/${member.id}`, { key: s.server, body: { role: "owner" } });
-    expect(toOwner.status).toBe(400);
+    // Only owners can make owners, and keys are never owners.
+    expect(toOwner.status).toBe(403);
+    expect(toOwner.json.error.code).toBe("insufficient_role");
     const ownerChange = await contract("PATCH", MEMBER, `${MEMBERS}/${owner.member.id}`, { key: s.server, body: { role: "viewer" } });
     expect(ownerChange.status).toBe(403);
     expect(ownerChange.json.error.code).toBe("insufficient_role");

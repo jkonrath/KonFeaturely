@@ -22,10 +22,13 @@ Each step is its own PR, and Jon reviews each one before the next starts.
 4. **Dashboard**, in two PRs. The dashboard calls the API in process as the
    signed-in member, so the API's permission checks apply unchanged (see
    [dashboard.md](dashboard.md)).
-   - 4a (this step): the shell, projects, flags with per-environment switches,
-     the flag editor with rules and rollouts, and environments with protection.
-   - 4b: API keys, webhooks, members and invitations, the audit log, and
-     organization settings.
+   - 4a (done, PR #13): the shell, projects, flags with per-environment
+     switches, the flag editor with rules and rollouts, and environments with
+     protection.
+   - 4b (done): API keys, webhooks, members and invitations, the audit log,
+     and organization settings. Changing an owner's role (`PATCH
+     /v1/members/{member}` now accepts `owner`, for owners only) and the
+     `last_owner` guard landed with it.
 5. **Screenshots**: a Playwright script that seeds demo data and captures the
    dashboard for the docs.
 

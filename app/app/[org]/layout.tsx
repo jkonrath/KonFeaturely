@@ -59,7 +59,7 @@ export default async function OrganizationLayout({ children, params }: { childre
       </header>
       <div className="flex flex-1 flex-col md:flex-row">
         <aside className="border-b border-zinc-200 bg-white md:w-60 md:shrink-0 md:border-r md:border-b-0">
-          <ProjectNav org={org} projects={projects.data.map((p) => ({ key: p.key, name: p.name }))} />
+          <ProjectNav org={org} projects={projects.data.map((p) => ({ key: p.key, name: p.name }))} admin={m.can("api_keys.manage")} />
         </aside>
         <main className="min-w-0 flex-1 px-4 py-6 md:px-8">{children}</main>
       </div>

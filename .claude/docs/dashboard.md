@@ -44,6 +44,12 @@ up in the audit log with the person who made it. Role error messages read
 | `/app/{org}/projects/{project}/flags` | Flags with an on/off switch per environment, active or archived, search, and the New flag dialog. |
 | `/app/{org}/projects/{project}/flags/{flag}?env={environment}` | One environment's config: on/off, targeting rules, the rollout for everyone else, and the off variation. Below it, the flag's name, tags, description, and variations. Archive and unarchive. |
 | `/app/{org}/projects/{project}/environments` | Rename, delete, and protect environments, and create new ones. |
+| `/app/{org}/projects/{project}/webhooks` | Webhook endpoints, and a form to add one. Admins and owners only. |
+| `/app/{org}/projects/{project}/webhooks/{webhook}` | The signing secret (hidden until shown), recent deliveries with retry, a test event, settings, and delete. |
+| `/app/{org}/members` | Members with their roles (owners can make owners), remove or leave, and invitations for admins and owners. |
+| `/app/{org}/api-keys` | API keys, a form to create one (the secret is shown once, in `SecretBox`), and revoke. Admins and owners only. |
+| `/app/{org}/audit-log` | The organization's audit log, filtered by event type, project, or people versus keys, 50 at a time. |
+| `/app/{org}/settings` | The organization's name and slug, and its details. |
 
 The shell (`app/app/[org]/layout.tsx`) has the organization switcher, the
 member's role, the project sidebar (`_ui/nav.tsx`), and sign-out.
@@ -70,6 +76,10 @@ call still decides, and its error message is shown if it says no.
   text, numbers, or true/false, because the engine compares types strictly
   (`"5"` doesn't match `5`). `lt`, `lte`, `gt`, and `gte` always use numbers, and
   `contains`, `starts_with`, and `ends_with` always use text.
+- A one-time value from the API, such as a new key's secret, goes back in the
+  action state's `secret` and `ActionForm` shows it in `SecretBox`.
+- `Input`, `Select`, and `Textarea` are full width unless you pass a `w-*`
+  class.
 - Variations are edited as text, one `key = value` per line. Display names
   aren't in the text box, so `updateFlag` keeps the names variations already had.
 

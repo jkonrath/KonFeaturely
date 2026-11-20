@@ -1,5 +1,5 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { and, eq } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { events, members, users } from "@/db/schema";
 import { newEvent } from "@/webhooks/events";
@@ -8,14 +8,16 @@ import type { AppEnv } from "../env";
 import { ApiError } from "../errors";
 import { formatMember } from "../format";
 import { paginate, paginationQuery } from "../pagination";
-import { KeyRole, ok } from "../schemas";
+import { ok } from "../schemas";
+
+const Role = z.enum(["owner", "admin", "editor", "viewer"]);
 
 const MemberParam = z.object({ member: z.string() });
 
 const listMembers = createRoute({
   method: "get",
   path: "/v1/members",
-  request: { query: z.object({ ...paginationQuery, role: z.enum(["owner", "admin", "editor", "viewer"]).optional() }) },
+  request: { query: z.object({ ...paginationQuery, role: Role.optional() }) },
   responses: { 200: ok("A page of members.") },
 });
 
@@ -31,7 +33,7 @@ const updateMember = createRoute({
   path: "/v1/members/{member}",
   request: {
     params: MemberParam,
-    body: { required: true, content: { "application/json": { schema: z.strictObject({ role: KeyRole }) } } },
+    body: { required: true, content: { "application/json": { schema: z.strictObject({ role: Role }) } } },
   },
   responses: { 200: ok("The updated member.") },
 });
@@ -58,6 +60,18 @@ function guardOwner(c: Parameters<typeof authorize>[0], member: typeof members.$
   if (member.role === "owner") authorize(c, "owners.manage");
 }
 
+/** Throws a 409 if the member is the organization's only owner. */
+async function guardLastOwner(member: typeof members.$inferSelect) {
+  if (member.role !== "owner") return;
+  const [{ owners }] = await getDb()
+    .select({ owners: count() })
+    .from(members)
+    .where(and(eq(members.sandboxId, member.sandboxId), eq(members.role, "owner")));
+  if (owners <= 1) {
+    throw new ApiError("conflict_error", "last_owner", "An organization needs at least one owner. Make someone else an owner first.");
+  }
+}
+
 export function registerMembers(app: OpenAPIHono<AppEnv>) {
   app.openapi(listMembers, async (c) => {
     const query = c.req.valid("query");
@@ -82,7 +96,9 @@ export function registerMembers(app: OpenAPIHono<AppEnv>) {
     const { member, user } = await findMember(c.var.auth.sandboxId, c.req.valid("param").member);
     guardOwner(c, member);
     const { role } = c.req.valid("json");
+    if (role === "owner") authorize(c, "owners.manage");
     if (role === member.role) return c.json(formatMember(member, user), 200);
+    await guardLastOwner(member);
     const updated = { ...member, role, updatedAt: new Date() };
     const event = newEvent(c.var.auth, {
       projectId: null,
@@ -101,6 +117,7 @@ export function registerMembers(app: OpenAPIHono<AppEnv>) {
     authorize(c, "members.manage");
     const { member, user } = await findMember(c.var.auth.sandboxId, c.req.valid("param").member);
     guardOwner(c, member);
+    await guardLastOwner(member);
     const event = newEvent(c.var.auth, {
       projectId: null,
       type: "member.removed",

@@ -160,7 +160,8 @@ maps each action to the lowest role that can take it, and it must match the
 or reads webhooks, API keys, or invitations, starts with `authorize(c, action)`.
 Flag config writes call `authorizeConfigChange(c, env)` instead, which also
 applies environment protection. Reads anyone in the organization can make need
-no check.
+no check. Only owners can make someone an owner or change an owner, and an
+organization always keeps at least one owner (`last_owner`, 409).
 
 ### Conventions
 
@@ -330,11 +331,11 @@ the API side (organization, members, invitations, key roles, environment
 protection, the org audit log) and sign-in (email links and GitHub, claiming a
 sandbox, creating an organization, accepting an invitation). Sign-in methods only
 appear once their environment variables are set; see
-[.claude/docs/auth.md](.claude/docs/auth.md). The dashboard has projects, flags
-(with per-environment switches), the flag editor (rules and rollouts), and
-environments with protection. Still to come: the dashboard pages for API keys,
-webhooks, members and invitations, the audit log, and organization settings,
-then the screenshot script.
+[.claude/docs/auth.md](.claude/docs/auth.md). The dashboard covers everything
+the API does: projects, flags, the flag editor (rules and rollouts),
+environments and protection, webhooks, API keys, members and invitations
+(including making owners), the audit log, and organization settings. Still to
+come: the screenshot script.
 See [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md).
 
 Planned:

@@ -31,18 +31,21 @@ export function Button({ variant, size, className, ...props }: ComponentProps<"b
 }
 
 const FIELD =
-  "block w-full rounded-md border border-zinc-300 bg-white px-2.5 text-sm shadow-xs placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500/30 disabled:bg-zinc-50 disabled:text-zinc-500";
+  "block rounded-md border border-zinc-300 bg-white px-2.5 text-sm shadow-xs placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500/30 disabled:bg-zinc-50 disabled:text-zinc-500";
+
+/** Fields are full width unless the caller gives a width class. */
+const width = (className?: string) => (className && /(^|\s)(max-)?w-/.test(className) ? "" : "w-full");
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
-  return <input {...props} className={cx(FIELD, "h-9", className)} />;
+  return <input {...props} className={cx(FIELD, width(className), "h-9", className)} />;
 }
 
 export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
-  return <textarea {...props} className={cx(FIELD, "py-2 font-mono", className)} />;
+  return <textarea {...props} className={cx(FIELD, width(className), "py-2 font-mono", className)} />;
 }
 
 export function Select({ className, ...props }: ComponentProps<"select">) {
-  return <select {...props} className={cx(FIELD, "h-9 pr-8", className)} />;
+  return <select {...props} className={cx(FIELD, width(className), "h-9 pr-8", className)} />;
 }
 
 export function Label({ className, ...props }: ComponentProps<"label">) {
@@ -150,4 +153,9 @@ export const cell = "px-5 py-3 align-middle";
 /** A variation's value as text: JSON for objects, plain otherwise. */
 export function valueText(value: unknown) {
   return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+/** A timestamp as `2026-11-20 13:50 UTC`, the same for every viewer. */
+export function when(iso: string | null) {
+  return iso ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : "";
 }

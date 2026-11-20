@@ -9,7 +9,7 @@ export type List<T> = { data: T[]; has_more: boolean; next_cursor: string | null
 
 export type ApiErrorBody = { type: string; code: string; message: string; param: string | null; request_id: string };
 
-export type Organization = { id: string; slug: string; name: string; claimed: boolean; expires_at: string | null; created_at: string; updated_at: string };
+export type Organization = { id: string; slug: string; name: string; claimed: boolean; claimed_at: string | null; expires_at: string | null; created_at: string; updated_at: string };
 
 export type Project = { id: string; key: string; name: string; created_at: string; updated_at: string };
 
@@ -62,4 +62,71 @@ export type FlagConfig = {
   rules: Rule[];
   rollout: Rollout | null;
   updated_at: string;
+};
+
+export type Actor = { type: "user" | "api_key"; id: string; name: string | null };
+
+export type ApiKey = {
+  id: string;
+  name: string | null;
+  type: "server" | "client";
+  role: KeyRole | null;
+  prefix: string;
+  created_at: string;
+  revoked_at: string | null;
+};
+
+export type ApiKeyWithSecret = ApiKey & { secret: string };
+
+export type Member = { id: string; user: { id: string; email: string; name: string | null }; role: Role; created_at: string; updated_at: string };
+
+export type Invitation = {
+  id: string;
+  email: string;
+  role: KeyRole;
+  status: "pending" | "accepted" | "revoked" | "expired";
+  invited_by: Actor;
+  created_at: string;
+  expires_at: string;
+  accepted_at: string | null;
+  revoked_at: string | null;
+};
+
+export const SUBSCRIBABLE_EVENTS = ["flag.created", "flag.updated", "flag.archived", "flag.config.updated"] as const;
+
+export type Webhook = {
+  id: string;
+  project_id: string;
+  url: string;
+  description: string | null;
+  events: (typeof SUBSCRIBABLE_EVENTS)[number][];
+  secret: string;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type WebhookDelivery = {
+  id: string;
+  webhook_id: string;
+  event_id: string;
+  event_type: string;
+  status: "pending" | "succeeded" | "failed";
+  attempts: number;
+  response_code: number | null;
+  created_at: string;
+  last_attempt_at: string | null;
+  next_attempt_at: string | null;
+};
+
+export type AuditEvent = {
+  id: string;
+  type: string;
+  project_id: string | null;
+  flag_id: string | null;
+  environment_id: string | null;
+  actor: Actor;
+  actor_key_id: string | null;
+  diff: { before: Record<string, unknown> | null; after: Record<string, unknown> | null };
+  created_at: string;
 };
