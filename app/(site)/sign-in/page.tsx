@@ -7,14 +7,31 @@ import { SignInForm } from "./sign-in-form";
 export const metadata: Metadata = { title: "Sign in · KonFeaturely" };
 export const dynamic = "force-dynamic";
 
-export default async function SignInPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
-  const next = safeNext((await searchParams).next);
+/** What to tell someone whose GitHub sign-in came back with an error. */
+function signInError(code: string | string[] | undefined) {
+  if (!code) return null;
+  if (code === "access_denied") return "GitHub sign-in was canceled. Try again, or use another sign-in method.";
+  if (code === "invalid_code") {
+    return "GitHub didn't accept this site's sign-in request. That usually means the GitHub client secret in the site's settings is wrong. Try again, and if it keeps happening, the site's owner needs to check it.";
+  }
+  return "Sign-in didn't work. Try again.";
+}
+
+export default async function SignInPage({ searchParams }: { searchParams: Promise<{ next?: string | string[]; error?: string | string[] }> }) {
+  const params = await searchParams;
+  const next = safeNext(params.next);
+  const error = signInError(params.error);
   if (await currentUser()) redirect(next);
   const methods = signInMethods();
   return (
     <main>
       <h1>Sign in to KonFeaturely</h1>
       <p>New here? Signing in creates your account. You can then claim a sandbox or start a new organization.</p>
+      {error ? (
+        <p role="alert" style={{ color: "#b00020" }}>
+          {error}
+        </p>
+      ) : null}
       {methods.email || methods.github ? (
         <SignInForm next={next} email={methods.email} github={methods.github} />
       ) : (

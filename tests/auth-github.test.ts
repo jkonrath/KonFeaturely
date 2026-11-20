@@ -27,7 +27,48 @@ describe("sign-in with GitHub", () => {
   });
 });
 
+describe("a failed GitHub sign-in", () => {
+  it("comes back to the sign-in page with the error, instead of the home page", async () => {
+    const start = await getAuth().handler(
+      new Request("http://localhost:3000/api/auth/sign-in/social", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: "http://localhost:3000" },
+        body: JSON.stringify({ provider: "github", callbackURL: "/app", errorCallbackURL: "/sign-in?next=%2Fapp" }),
+      }),
+    );
+    const state = new URL((await start.json()).url).searchParams.get("state")!;
+    const cookie = start.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+
+    // GitHub answers the code exchange the way it does when the client secret is wrong.
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith("https://github.com/login/oauth/access_token")) {
+        return Response.json({ error: "incorrect_client_credentials", error_description: "The client_id and/or client_secret passed are incorrect." });
+      }
+      return realFetch(input, init);
+    });
+    const back = await getAuth().handler(
+      new Request(`http://localhost:3000/api/auth/callback/github?code=abc&state=${state}`, { headers: { cookie }, redirect: "manual" }),
+    );
+    vi.restoreAllMocks();
+    expect(back.status).toBe(302);
+    const location = new URL(back.headers.get("location")!, "http://localhost:3000");
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("next")).toBe("/app");
+    expect(location.searchParams.get("error")).toBe("invalid_code");
+  });
+});
+
 describe("auth settings", () => {
+  it("ignores whitespace pasted around a setting", () => {
+    vi.stubEnv("GITHUB_CLIENT_ID", "  Ov23abc\n");
+    vi.stubEnv("GITHUB_CLIENT_SECRET", "secret123\n");
+    expect(config.githubCredentials()).toEqual({ clientId: "Ov23abc", clientSecret: "secret123" });
+    vi.stubEnv("GITHUB_CLIENT_SECRET", "   ");
+    expect(config.githubCredentials()).toBeNull();
+  });
+
   it("offers only the sign-in methods that are set up", () => {
     expect(config.signInMethods()).toEqual({ email: true, github: true });
     vi.stubEnv("VERCEL", "1");

@@ -39,7 +39,9 @@ export function SignInForm({ next, email, github }: Props) {
 
   const withGitHub = () =>
     run(async () => {
-      const { url } = await post("/sign-in/social", { provider: "github", callbackURL: next });
+      // If GitHub sign-in fails, come back here (not to the home page) and say why.
+      const errorCallbackURL = `/sign-in?next=${encodeURIComponent(next)}`;
+      const { url } = await post("/sign-in/social", { provider: "github", callbackURL: next, errorCallbackURL });
       window.location.assign(url);
     });
 

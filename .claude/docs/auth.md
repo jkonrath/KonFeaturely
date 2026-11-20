@@ -71,6 +71,14 @@ Environment Variables, then redeploy.
    `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (Production only: the callback
    URL only matches production).
 
+If GitHub sign-in fails, the person lands back on `/sign-in` with an
+`?error=` code and a message. `invalid_code` means GitHub refused to exchange
+the sign-in code for a token, which almost always means `GITHUB_CLIENT_SECRET`
+doesn't match the OAuth app (generate a new secret on GitHub, paste it into
+Vercel, and redeploy). The Vercel function log has GitHub's own error next to
+"GitHub OAuth token exchange failed". Settings are trimmed, so a stray space or
+newline pasted with a value doesn't matter.
+
 **Email sign-in and invitations**
 
 1. Create a Resend account and an API key, and add it to Vercel as
