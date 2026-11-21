@@ -48,6 +48,7 @@ There are two repos:
 | Sign-in | Better Auth 1.7 (email links and GitHub), with its Drizzle adapter on our tables |
 | Email | Resend's HTTP API, called with `fetch` (no SDK) |
 | Dashboard UI | React server components and server actions, Tailwind CSS 4 (via `@tailwindcss/postcss`), and our own small components in `app/app/_ui/` (shadcn/ui style, no Radix) |
+| SDKs | Hand-written TypeScript (`sdks/typescript`, no dependencies) and Python 3.9+ (`sdks/python`, standard library only) |
 | CI | GitHub Actions, `.github/workflows/ci.yml` |
 
 ## Repository layout
@@ -94,7 +95,9 @@ There are two repos:
 | `src/db/schema.ts` | The Drizzle schema. |
 | `src/db/client.ts` | `getDb()`, the lazily created database client. |
 | `drizzle/` | Generated SQL migrations plus drizzle-kit's snapshots and journal. Don't hand-edit the snapshots. |
-| `tests/` | Vitest tests and the contract checker. |
+| `sdks/typescript/` | The TypeScript SDK (`konfeaturely` on npm, unpublished): `src/index.ts`. See [.claude/docs/sdks.md](.claude/docs/sdks.md). |
+| `sdks/python/` | The Python SDK (`konfeaturely` on PyPI, unpublished): `src/konfeaturely/client.py` and its `tests/`. |
+| `tests/` | Vitest tests and the contract checker. `sdk-typescript.test.ts` and `sdk-python.test.ts` run both SDKs against the API. |
 | `tests/live/` | The live contract suite, run against a deployed URL (`npm run test:live`). |
 | `.github/workflows/live-contract.yml` | Runs the live suite after every production deploy. |
 | `scripts/screenshots.mjs` | Captures every dashboard page with demo data (`npm run screenshots`). Output goes to the gitignored `screenshots/`. |
@@ -289,6 +292,7 @@ See [.claude/docs/evaluation.md](.claude/docs/evaluation.md) for the details.
 npm test            # Vitest
 npm run typecheck   # tsc --noEmit
 npm run lint:spec   # Redocly: lint the spec and check every example against its schema
+npm run sdk:build   # compile the TypeScript SDK to sdks/typescript/dist
 ```
 
 - `.npmrc` sets `legacy-peer-deps`, because Better Auth lists optional peers
@@ -305,9 +309,12 @@ npm run lint:spec   # Redocly: lint the spec and check every example against its
   demo project.
 - Every new endpoint needs contract tests for its success responses and its
   documented errors.
+- `npm test` also runs the Python SDK's tests (it needs `python3`; the test is
+  skipped without it). A change to `POST /v1/evaluate/batch` or its result shape
+  must update both SDKs; see [.claude/docs/sdks.md](.claude/docs/sdks.md).
 
 CI (`.github/workflows/ci.yml`) runs on every PR and push to `main`:
-`npm ci`, `lint:spec`, `typecheck`, `test`, then `build`. In CI, `build` migrates a
+`npm ci`, `lint:spec`, `typecheck`, `test` (with Python 3.12 set up for the Python SDK), `sdk:build`, then `build`. In CI, `build` migrates a
 throwaway `local.db`, since no Turso variables are set.
 
 **Live contract tests.** `npm run test:live` with `KONFEATURELY_BASE_URL` set walks
@@ -355,6 +362,10 @@ See [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md).
 Expired sandboxes are deleted with all their data; see
 [.claude/docs/sandbox-cleanup.md](.claude/docs/sandbox-cleanup.md).
 
+TypeScript and Python SDKs in `sdks/` evaluate flags with caching, background
+refresh, and fallbacks to defaults. They aren't published to npm or PyPI yet. See
+[.claude/docs/sdks.md](.claude/docs/sdks.md).
+
 Nothing else is planned right now.
 
 ## Further docs
@@ -371,4 +382,5 @@ decision that needs more than a paragraph here, and link it below.
 - [.claude/docs/auth.md](.claude/docs/auth.md): sign-in with Better Auth, the claim and invitation flows, email, and the one-time setup for Resend and GitHub.
 - [.claude/docs/dashboard.md](.claude/docs/dashboard.md): how the dashboard calls the API as a member, its pages, and how to add one.
 - [.claude/docs/screenshots.md](.claude/docs/screenshots.md): the dashboard screenshot script, its demo data, and the Actions workflow that runs it.
+- [.claude/docs/sdks.md](.claude/docs/sdks.md): how the TypeScript and Python SDKs cache, refresh, and fall back, and how they're tested.
 - [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md): Phase 2 design decisions (organizations, roles, protection) and the order of work.
