@@ -5,6 +5,7 @@ import { events, flagConfigs } from "@/db/schema";
 import { diffOf, newEvent, publish } from "@/webhooks/events";
 import { authorizeConfigChange } from "../auth";
 import type { AppEnv, Auth } from "../env";
+import { allowEmptyJsonBody } from "../empty-body";
 import { checkConfig } from "../flag-rules";
 import { formatFlagConfig } from "../format";
 import { findEnvironment, findFlag, findProject } from "../resolve";
@@ -46,6 +47,7 @@ const replaceConfig = createRoute({
 const toggleConfig = createRoute({
   method: "post",
   path: `${PATH}/toggle`,
+  middleware: [allowEmptyJsonBody] as const,
   request: {
     params: ConfigParams,
     body: { required: false, content: { "application/json": { schema: z.strictObject({ enabled: z.boolean().optional() }) } } },

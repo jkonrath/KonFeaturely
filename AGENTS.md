@@ -81,6 +81,7 @@ There are two repos:
 | `src/api/flag-rules.ts` | Validation for variations, targeting rules, and rollouts (the 422 checks). |
 | `src/api/rate-limit.ts` | Rate limit middleware: 60 requests per minute per key, `X-RateLimit-*` headers. |
 | `src/api/idempotency.ts` | Idempotency-Key middleware: saves and replays POST responses for 24 hours. |
+| `src/api/empty-body.ts` | `allowEmptyJsonBody`: lets a route with an optional JSON body accept an empty body sent with a JSON content type. |
 | `src/api/client-ip.ts` | Reads the caller's IP from `X-Forwarded-For`. |
 | `src/api/background.ts` | `runInBackground()` (work after the response, via Vercel's `waitUntil`) and `flushBackground()` for tests. |
 | `src/webhooks/events.ts` | Audit events: `newEvent`, `diffOf`, and `publish`, which queues webhook deliveries. |
@@ -192,6 +193,9 @@ organization always keeps at least one owner (`last_owner`, 409).
   protection, the organization, a member, an invitation, or an API key inserts a
   `newEvent(c.var.auth, {...})` row in the same batch as the change, then calls
   `publish()` for flag events. Skip both when nothing changed.
+- **Optional request bodies:** add `middleware: [allowEmptyJsonBody] as const`
+  to the route, so clients that always send `Content-Type: application/json`
+  can leave the body empty. Without it an empty body is a 400 `invalid_json`.
 - **New routes:** define them with `createRoute` in a file under
   `src/api/routes/`, export a `register*` function, and call it in `createApp()`.
 
