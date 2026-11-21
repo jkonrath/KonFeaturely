@@ -82,6 +82,7 @@ There are two repos:
 | `src/api/rate-limit.ts` | Rate limit middleware: 60 requests per minute per key, `X-RateLimit-*` headers. |
 | `src/api/idempotency.ts` | Idempotency-Key middleware: saves and replays POST responses for 24 hours. |
 | `src/api/empty-body.ts` | `allowEmptyJsonBody`: lets a route with an optional JSON body accept an empty body sent with a JSON content type. |
+| `src/api/sandbox-cleanup.ts` | `deleteExpiredSandboxes()` and `sweepExpiredSandboxes()`, which delete expired, unclaimed sandboxes and all their data, at most hourly off API traffic. |
 | `src/api/client-ip.ts` | Reads the caller's IP from `X-Forwarded-For`. |
 | `src/api/background.ts` | `runInBackground()` (work after the response, via Vercel's `waitUntil`) and `flushBackground()` for tests. |
 | `src/webhooks/events.ts` | Audit events: `newEvent`, `diffOf`, and `publish`, which queues webhook deliveries. |
@@ -124,8 +125,10 @@ There are two repos:
    database, and returns the row through a `format*` function. Changes also write
    an audit event, and flag changes queue webhook deliveries, which are sent
    after the response. After any authenticated request, due webhook retries are
-   attempted in the background. See
-   [.claude/docs/webhooks-events.md](.claude/docs/webhooks-events.md).
+   attempted in the background, and at most once an hour each instance deletes
+   expired sandboxes. See
+   [.claude/docs/webhooks-events.md](.claude/docs/webhooks-events.md) and
+   [.claude/docs/sandbox-cleanup.md](.claude/docs/sandbox-cleanup.md).
 6. Errors: throw `ApiError(type, code, message, param)` from anywhere. The
    app's `onError` turns it into the spec's error body, and the status code comes
    from the error type (400, 401, 403, 404, 409, 422, 429, 500). Zod failures
@@ -186,7 +189,9 @@ organization always keeps at least one owner (`last_owner`, 409).
   `{ data, has_more, next_cursor }`. Use `paginate()` from `src/api/pagination.ts`.
 - **Multi-row writes** go through `db.batch([...])` so they succeed or fail together.
 - **Deletes cascade in code.** SQLite foreign keys aren't enforced, so a handler
-  that deletes a parent also deletes its children in the same batch.
+  that deletes a parent also deletes its children in the same batch. A new table
+  that hangs off an organization must also be added to `deleteOrganization()` in
+  `src/api/sandbox-cleanup.ts`.
 - **Uniqueness conflicts:** catch the insert error with `isUniqueViolation()` and
   throw a 409 `key_already_exists`.
 - **Audit events:** a handler that changes a flag, flag config, environment
@@ -205,7 +210,7 @@ Defined in `src/db/schema.ts`. All tables are SQLite; JSON columns are stored as
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
-| `sandboxes` | `id`, `slug`, `name`, `claimed_at`, `created_at`, `updated_at`, `expires_at` | The organizations table (the name stays for deploy safety). An unclaimed sandbox lives 7 days (`SANDBOX_LIFETIME_MS` in `routes/sandbox.ts`); a claimed one never expires. Unique on `slug`. |
+| `sandboxes` | `id`, `slug`, `name`, `claimed_at`, `created_at`, `updated_at`, `expires_at` | The organizations table (the name stays for deploy safety). An unclaimed sandbox lives 7 days (`SANDBOX_LIFETIME_MS` in `routes/sandbox.ts`), then it and all its rows are deleted by `src/api/sandbox-cleanup.ts`; a claimed one never expires. Unique on `slug`. |
 | `users` | `id`, `email`, `name`, `email_verified`, `image` | Better Auth's user model. Unique on `email`. |
 | `sessions`, `accounts`, `verifications`, `auth_rate_limits` | | Better Auth's own tables (sign-in sessions, linked GitHub accounts, emailed-link tokens, sign-in rate limits). Only Better Auth reads and writes them. |
 | `members` | `id`, `sandbox_id`, `user_id`, `role` | One row per person per organization. Unique on (`sandbox_id`, `user_id`). |
@@ -347,10 +352,10 @@ environments and protection, webhooks, API keys, members and invitations
 [.claude/docs/screenshots.md](.claude/docs/screenshots.md).
 See [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md).
 
-Planned:
+Expired sandboxes are deleted with all their data; see
+[.claude/docs/sandbox-cleanup.md](.claude/docs/sandbox-cleanup.md).
 
-- **Expired sandbox cleanup.** Expired sandboxes are rejected but their rows stay
-  in the database.
+Nothing else is planned right now.
 
 ## Further docs
 
@@ -361,6 +366,7 @@ decision that needs more than a paragraph here, and link it below.
 - [.claude/docs/evaluation.md](.claude/docs/evaluation.md): evaluation order, rule matching, and bucketing.
 - [.claude/docs/live-contract-tests.md](.claude/docs/live-contract-tests.md): the live contract suite, its CI workflow, and the published spec URL.
 - [.claude/docs/webhooks-events.md](.claude/docs/webhooks-events.md): audit events, webhook signing, deliveries, and how retries run without cron.
+- [.claude/docs/sandbox-cleanup.md](.claude/docs/sandbox-cleanup.md): how expired sandboxes are found and deleted, and what to update when you add a table.
 - [.claude/docs/rate-limits-idempotency.md](.claude/docs/rate-limits-idempotency.md): how requests are counted and how idempotent replays work.
 - [.claude/docs/auth.md](.claude/docs/auth.md): sign-in with Better Auth, the claim and invitation flows, email, and the one-time setup for Resend and GitHub.
 - [.claude/docs/dashboard.md](.claude/docs/dashboard.md): how the dashboard calls the API as a member, its pages, and how to add one.

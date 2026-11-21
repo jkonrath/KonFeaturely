@@ -33,8 +33,8 @@ info:
     An organization owns everything else: projects, API keys, webhooks, and members.
 
     A sandbox is an organization that nobody has signed up for yet. It expires 7 days
-    after it's created. When a sandbox expires, its keys stop working and all of its
-    data is deleted. To keep a sandbox, sign up in the dashboard and claim it: it becomes
+    after it's created. When a sandbox expires, its keys stop working right away, and
+    all of its data is deleted soon after. To keep a sandbox, sign up in the dashboard and claim it: it becomes
     a regular organization that never expires, you become its owner, and its keys,
     projects, and flags keep working as they are.
 
