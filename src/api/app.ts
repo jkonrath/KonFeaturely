@@ -2,6 +2,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { authenticate } from "./auth";
+import { BROWSER_PATHS, browserCors } from "./cors";
 import type { AppEnv } from "./env";
 import { ApiError, errorResponse } from "./errors";
 import { newId } from "./ids";
@@ -65,6 +66,8 @@ export function createApp() {
     await next();
     c.header("X-Request-Id", requestId);
   });
+  // Before auth, so browsers' preflight requests get an answer. See src/api/cors.ts.
+  for (const path of BROWSER_PATHS) app.use(path, browserCors);
   app.use("/v1/*", authenticate, rateLimit, idempotency);
   // Webhook retries and expired-sandbox cleanup ride on API traffic; see
   // src/webhooks/deliver.ts and src/api/sandbox-cleanup.ts.
