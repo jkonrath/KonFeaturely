@@ -58,6 +58,7 @@ body, or the evaluation reasons, update both SDKs and their READMEs in the same 
 
 ## Browsers
 
-The API sends no CORS headers yet, so the TypeScript SDK can't call it from a web
-page on another origin. It works from servers, React Native, and other non-browser
-runtimes.
+The TypeScript SDK works in web pages on any site, because the evaluate endpoints
+allow CORS from every origin (`src/api/cors.ts`). Only those endpoints and the
+health check do, since everything else needs a server key. If the SDK ever calls
+another endpoint, add it to `BROWSER_PATHS` only if a client key can use it.

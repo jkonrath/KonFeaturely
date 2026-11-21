@@ -82,6 +82,7 @@ There are two repos:
 | `src/api/flag-rules.ts` | Validation for variations, targeting rules, and rollouts (the 422 checks). |
 | `src/api/rate-limit.ts` | Rate limit middleware: 60 requests per minute per key, `X-RateLimit-*` headers. |
 | `src/api/idempotency.ts` | Idempotency-Key middleware: saves and replays POST responses for 24 hours. |
+| `src/api/cors.ts` | `browserCors` and `BROWSER_PATHS`: CORS for the evaluate endpoints and the health check, so web pages can use a client key. |
 | `src/api/empty-body.ts` | `allowEmptyJsonBody`: lets a route with an optional JSON body accept an empty body sent with a JSON content type. |
 | `src/api/sandbox-cleanup.ts` | `deleteExpiredSandboxes()` and `sweepExpiredSandboxes()`, which delete expired, unclaimed sandboxes and all their data, at most hourly off API traffic. |
 | `src/api/client-ip.ts` | Reads the caller's IP from `X-Forwarded-For`. |
@@ -111,7 +112,10 @@ There are two repos:
 1. Vercel routes `/v1/*` to `app/v1/[[...route]]/route.ts`, which passes the
    request to the Hono app from `src/api/app.ts`.
 2. Middleware gives every request an ID (`req_...`), returned in `X-Request-Id`
-   and in every error body.
+   and in every error body. On `POST /v1/evaluate`, `POST /v1/evaluate/batch`, and
+   `GET /v1/health`, `browserCors` (`src/api/cors.ts`) then adds CORS headers for
+   every origin and answers preflight `OPTIONS` requests before auth. No other
+   endpoint allows CORS, because they need a server key.
 3. `authenticate` (`src/api/auth.ts`) checks the `Authorization: Bearer <key>`
    header, except on the public routes `GET /v1/health` and `POST /v1/sandbox`.
    It hashes the key, looks it up, rejects revoked keys and expired (unclaimed)

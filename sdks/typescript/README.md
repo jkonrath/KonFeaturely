@@ -5,8 +5,8 @@ user in one request, keeps the answers in memory, and refreshes them in the
 background. Checking a flag never waits on the network, and if the API can't be
 reached you get the last answers it gave, or your defaults.
 
-No dependencies. Works anywhere `fetch` does: Node 18+, Deno, Bun, and React
-Native. Web pages can't use it yet, because the API doesn't send CORS headers.
+No dependencies. Works anywhere `fetch` does: browsers, Node 18+, Deno, Bun, and
+React Native.
 
 ## Install
 
@@ -16,7 +16,7 @@ The package isn't on npm yet. Until it is, build it from this folder:
 npm install && npm run build   # writes dist/
 ```
 
-## One user at a time (mobile, desktop, scripts)
+## One user at a time (web pages, mobile, desktop, scripts)
 
 Use a client key (`kf_ck_...`). It can only evaluate flags, so it's safe to ship.
 

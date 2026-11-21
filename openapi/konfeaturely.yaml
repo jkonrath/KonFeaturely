@@ -28,6 +28,13 @@ info:
     Get both keys at once by creating a sandbox with `POST /v1/sandbox`. That request
     needs no authentication.
 
+    ## Calling the API from a browser
+
+    Web pages on any site can call `POST /v1/evaluate`, `POST /v1/evaluate/batch`, and
+    `GET /v1/health`: those endpoints answer CORS preflight requests and allow every
+    origin. Use a client key there, never a server key. Every other endpoint needs a
+    server key, so it doesn't allow browsers on other sites to call it.
+
     ## Organizations and sandboxes
 
     An organization owns everything else: projects, API keys, webhooks, and members.
