@@ -13,6 +13,7 @@ rollouts, and evaluate flags for a user or any other context.
 | `src/api/` | The Hono API: routes, errors, and IDs. |
 | `src/db/` | The Drizzle schema and the libSQL/Turso client. |
 | `drizzle/` | SQL migrations, generated from the schema. |
+| `sdks/` | The TypeScript and Python SDKs apps use to check flags. Each has its own README. |
 | `tests/` | Vitest tests, including contract checks of responses against the spec. |
 
 ## Docs
