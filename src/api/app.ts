@@ -22,6 +22,7 @@ import { registerProjects } from "./routes/projects";
 import { registerSandbox } from "./routes/sandbox";
 import { registerWebhooks } from "./routes/webhooks";
 import { sweepDueDeliveries } from "@/webhooks/deliver";
+import { sweepExpiredSandboxes } from "./sandbox-cleanup";
 
 export type { AppEnv };
 
@@ -65,10 +66,12 @@ export function createApp() {
     c.header("X-Request-Id", requestId);
   });
   app.use("/v1/*", authenticate, rateLimit, idempotency);
-  // Webhook retries ride on API traffic; see src/webhooks/deliver.ts.
+  // Webhook retries and expired-sandbox cleanup ride on API traffic; see
+  // src/webhooks/deliver.ts and src/api/sandbox-cleanup.ts.
   app.use("/v1/*", async (c, next) => {
     await next();
     if (c.get("auth")) sweepDueDeliveries();
+    if (c.get("auth") || (c.req.method === "POST" && c.req.path === "/v1/sandbox")) sweepExpiredSandboxes();
   });
 
   registerHealth(app);
