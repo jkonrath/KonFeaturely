@@ -95,6 +95,7 @@ export function ConfigEditor({
   environment,
   variations,
   config,
+  segments,
   lock,
 }: {
   org: string;
@@ -103,6 +104,8 @@ export function ConfigEditor({
   environment: { key: string; name: string };
   variations: Variation[];
   config: FlagConfig;
+  /** The project's segments, for segment rules. */
+  segments: { key: string; name: string }[];
   /** Why the member can't edit this config, if they can't. */
   lock: string | null;
 }) {
@@ -235,7 +238,9 @@ export function ConfigEditor({
                     onChange={(e) => {
                       const operator = e.target.value as Operator;
                       const valueType = NUMERIC.includes(operator) ? "number" : TEXT_ONLY.includes(operator) ? "string" : r.valueType;
-                      updateRule(i, { operator, valueType });
+                      // Segment keys and attribute values don't carry over between the two kinds of rule.
+                      const values = SEGMENT.includes(operator) === SEGMENT.includes(r.operator) ? r.values : "";
+                      updateRule(i, { operator, valueType, values });
                     }}
                   >
                     {OPERATORS.map((o) => (
@@ -244,13 +249,29 @@ export function ConfigEditor({
                       </option>
                     ))}
                   </Select>
-                  <Input
-                    aria-label={`Rule ${i + 1} values`}
-                    placeholder={SEGMENT.includes(r.operator) ? "beta-testers" : r.valueType === "number" ? "100" : "US, CA"}
-                    value={r.values}
-                    disabled={readOnly}
-                    onChange={(e) => updateRule(i, { values: e.target.value })}
-                  />
+                  {SEGMENT.includes(r.operator) && !r.values.includes(",") ? (
+                    // One segment per rule from the picker. A rule the API gave
+                    // several segment keys keeps the text box below.
+                    <Select aria-label={`Rule ${i + 1} segment`} value={r.values} disabled={readOnly} onChange={(e) => updateRule(i, { values: e.target.value })}>
+                      <option value="" disabled>
+                        {segments.length ? "Choose a segment" : "No segments in this project yet"}
+                      </option>
+                      {r.values && !segments.some((sg) => sg.key === r.values) ? <option value={r.values}>{r.values}</option> : null}
+                      {segments.map((sg) => (
+                        <option key={sg.key} value={sg.key}>
+                          {sg.name} ({sg.key})
+                        </option>
+                      ))}
+                    </Select>
+                  ) : (
+                    <Input
+                      aria-label={`Rule ${i + 1} values`}
+                      placeholder={SEGMENT.includes(r.operator) ? "beta-testers" : r.valueType === "number" ? "100" : "US, CA"}
+                      value={r.values}
+                      disabled={readOnly}
+                      onChange={(e) => updateRule(i, { values: e.target.value })}
+                    />
+                  )}
                   <Select
                     aria-label={`Rule ${i + 1} value type`}
                     value={r.valueType}

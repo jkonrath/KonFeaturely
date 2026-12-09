@@ -134,7 +134,27 @@ async function run() {
   const app = `${BASE}/app/${org}`;
   const flags = `${app}/projects/demo/flags`;
 
-  step("a new flag with a rule and a rollout");
+  step("a segment with keys and a condition");
+  await page.goto(`${app}/projects/demo/segments`);
+  await page.fill("#segment_name", "Early access");
+  await page.fill("#segment_key", "early-access");
+  await page.fill("#segment_description", "Customers who asked to try new features first.");
+  await page.click("text=Create segment");
+  await page.waitForURL(/segments\/early-access/, { timeout: 30000 });
+  await page.fill("textarea >> nth=0", "acct-118\nacct-245\nacct-903");
+  await page.selectOption("[aria-label=Match]", "any");
+  await page.click("text=Add condition");
+  await page.fill("[aria-label='Condition 1 attribute']", "plan");
+  await page.fill("[aria-label='Condition 1 values']", "beta");
+  await page.click("text=Add condition");
+  await page.fill("[aria-label='Condition 2 attribute']", "email");
+  await page.selectOption("[aria-label='Condition 2 operator']", "ends_with");
+  await page.fill("[aria-label='Condition 2 values']", "@acme.example");
+  await page.click("text=Save segment");
+  await page.waitForSelector("text=Saved.");
+
+  step("a new flag with rules and a rollout");
+  await page.goto(flags);
   await page.click("text=New flag");
   await page.fill("#flag_name", "Button color");
   await page.fill("#flag_key", "button-color");
@@ -148,6 +168,10 @@ async function run() {
   await page.fill("[aria-label='Rule 1 attribute']", "country");
   await page.fill("[aria-label='Rule 1 values']", "US, CA");
   await page.selectOption("[aria-label='Rule 1 serves']", "blue");
+  await page.click("text=Add rule");
+  await page.selectOption("[aria-label='Rule 2 operator']", "in_segment");
+  await page.selectOption("[aria-label='Rule 2 segment']", "early-access");
+  await page.selectOption("[aria-label='Rule 2 serves']", "blue");
   await page.selectOption("[aria-label='Everyone else gets']", "__rollout");
   await page.fill("[aria-label='Rollout for everyone else: control percent']", "70");
   await page.fill("[aria-label='Rollout for everyone else: blue percent']", "30");
@@ -156,6 +180,11 @@ async function run() {
   await page.waitForSelector("text=Saved.");
   await page.reload();
   await shot(page, "06-flag-detail");
+
+  await page.goto(`${app}/projects/demo/segments`);
+  await shot(page, "17-segments");
+  await page.goto(`${app}/projects/demo/segments/early-access`);
+  await shot(page, "18-segment-detail");
 
   step("some changes through the API, so the audit log shows a key too");
   await api(key, "POST", "/v1/projects/demo/flags/button-color/environments/development/toggle", { enabled: true });

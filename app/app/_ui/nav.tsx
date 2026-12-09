@@ -35,6 +35,7 @@ export function ProjectNav({ org, projects, admin }: { org: string; projects: { 
                 {open ? (
                   <div className="mt-0.5 space-y-0.5 pl-2">
                     {item(`${base}/projects/${p.key}/flags`, "Flags")}
+                    {item(`${base}/projects/${p.key}/segments`, "Segments")}
                     {item(`${base}/projects/${p.key}/environments`, "Environments")}
                     {admin ? item(`${base}/projects/${p.key}/webhooks`, "Webhooks") : null}
                   </div>

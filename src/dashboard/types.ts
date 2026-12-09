@@ -41,6 +41,24 @@ export type Flag = {
 export const OPERATORS = ["in", "not_in", "contains", "starts_with", "ends_with", "lt", "lte", "gt", "gte", "in_segment", "not_in_segment"] as const;
 export type Operator = (typeof OPERATORS)[number];
 
+export const CONDITION_OPERATORS = ["in", "not_in", "contains", "starts_with", "ends_with", "lt", "lte", "gt", "gte"] as const;
+export type ConditionOperator = (typeof CONDITION_OPERATORS)[number];
+export type Condition = { attribute: string; operator: ConditionOperator; values: (string | number | boolean)[] };
+
+export type Segment = {
+  id: string;
+  project_id: string;
+  key: string;
+  name: string;
+  description: string | null;
+  included: string[];
+  excluded: string[];
+  match: "all" | "any";
+  conditions: Condition[];
+  created_at: string;
+  updated_at: string;
+};
+
 export type Rollout = { bucket_by?: string; weights: { variation: string; weight: number }[] };
 
 export type Rule = {

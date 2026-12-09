@@ -18,6 +18,7 @@ import {
   type Project,
   type Rollout,
   type Rule,
+  type Segment,
   type Variation,
   type Webhook,
   type WebhookDelivery,
@@ -233,6 +234,39 @@ export async function updateOrganization(state: ActionState, form: FormData): Pr
   const m = await member(form);
   const result = await callApi<Organization>(m.auth, "PATCH", "/v1/organization", { name: text(form, "name"), slug: text(form, "slug") });
   return done(state, result, m.organization.id);
+}
+
+// Segments, per project.
+
+export async function createSegment(state: ActionState, form: FormData): Promise<ActionState> {
+  const m = await member(form);
+  const project = text(form, "project");
+  const body: Record<string, unknown> = { key: text(form, "key"), name: text(form, "name") };
+  if (text(form, "description")) body.description = text(form, "description");
+  const result = await callApi<Segment>(m.auth, "POST", apiPath(["projects", project, "segments"]), body);
+  if (!result.ok) return { error: result.error.message, done: state.done };
+  revalidatePath(`/app/${m.organization.id}`, "layout");
+  redirect(`/app/${m.organization.id}/projects/${project}/segments/${result.data.key}`);
+}
+
+export type SegmentInput = Pick<Segment, "name" | "description" | "included" | "excluded" | "match" | "conditions">;
+
+/** Saves a segment from the segment editor. Called directly, not from a form. */
+export async function saveSegment(org: string, project: string, segment: string, input: SegmentInput) {
+  const m = await requireMember(org);
+  const result = await callApi<Segment>(m.auth, "PATCH", apiPath(["projects", project, "segments", segment]), input);
+  if (!result.ok) return { ok: false as const, error: result.error.message };
+  revalidatePath(`/app/${org}`, "layout");
+  return { ok: true as const, segment: result.data };
+}
+
+export async function deleteSegment(state: ActionState, form: FormData): Promise<ActionState> {
+  const m = await member(form);
+  const project = text(form, "project");
+  const result = await callApi<null>(m.auth, "DELETE", apiPath(["projects", project, "segments", text(form, "segment")]));
+  if (!result.ok) return { error: result.error.message, done: state.done };
+  revalidatePath(`/app/${m.organization.id}`, "layout");
+  redirect(`/app/${m.organization.id}/projects/${project}/segments`);
 }
 
 // Webhooks, per project.

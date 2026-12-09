@@ -43,6 +43,8 @@ up in the audit log with the person who made it. Role error messages read
 | `/app/{org}/projects` | The project list and a form to create one. |
 | `/app/{org}/projects/{project}/flags` | Flags with an on/off switch per environment, active or archived, search, and the New flag dialog. |
 | `/app/{org}/projects/{project}/flags/{flag}?env={environment}` | One environment's config: on/off, targeting rules, the rollout for everyone else, and the off variation. Below it, the flag's name, tags, description, and variations. Archive and unarchive. |
+| `/app/{org}/projects/{project}/segments` | Segments with a summary of who's in each, and a form to create one (editors and up). |
+| `/app/{org}/projects/{project}/segments/{segment}` | The segment editor (name, included and excluded keys, conditions with all or any), delete, and the flags and environments whose rules use it. Locked when a protected environment the member can't change uses it. |
 | `/app/{org}/projects/{project}/environments` | Rename, delete, and protect environments, and create new ones. |
 | `/app/{org}/projects/{project}/webhooks` | Webhook endpoints, and a form to add one. Admins and owners only. |
 | `/app/{org}/projects/{project}/webhooks/{webhook}` | The signing secret (hidden until shown), recent deliveries with retry, a test event, settings, and delete. |
@@ -76,6 +78,11 @@ call still decides, and its error message is shown if it says no.
   text, numbers, or true/false, because the engine compares types strictly
   (`"5"` doesn't match `5`). `lt`, `lte`, `gt`, and `gte` always use numbers, and
   `contains`, `starts_with`, and `ends_with` always use text.
+- Segment rules in the flag editor (`is in segment`, `is not in segment`) have
+  no attribute and pick one segment from a list. A rule the API gave several
+  segment keys shows them as typed text instead. The segment editor
+  (`segments/[segment]/segment-editor.tsx`) works like the config editor: a
+  client draft saved whole with `saveSegment()` (a `PATCH`).
 - A one-time value from the API, such as a new key's secret, goes back in the
   action state's `secret` and `ActionForm` shows it in `SecretBox`.
 - `Input`, `Select`, and `Textarea` are full width unless you pass a `w-*`

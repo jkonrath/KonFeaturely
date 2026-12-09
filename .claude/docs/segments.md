@@ -18,8 +18,9 @@ Each step is its own PR, and Jon reviews each one before the next starts.
    delete and `deleteOrganization()`. The SDKs evaluate through the API, so they
    needed no change. The flag editor already offers the two segment operators,
    with segment keys typed as values, so it doesn't break on segment rules.
-3. **Dashboard**: a Segments page per project, and a segment picker in the flag
-   editor's rules instead of typed keys.
+3. **Dashboard** (done): a Segments page per project (list, create, edit,
+   delete, and where each segment is used), a segment picker in the flag
+   editor's rules, and two new screenshots. See [dashboard.md](dashboard.md).
 4. **Seed and screenshots**: add a demo segment that a seeded rule uses, and
    capture the new pages.
 
