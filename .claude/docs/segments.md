@@ -21,8 +21,10 @@ Each step is its own PR, and Jon reviews each one before the next starts.
 3. **Dashboard** (done): a Segments page per project (list, create, edit,
    delete, and where each segment is used), a segment picker in the flag
    editor's rules, and two new screenshots. See [dashboard.md](dashboard.md).
-4. **Seed and screenshots**: add a demo segment that a seeded rule uses, and
-   capture the new pages.
+4. **Seed** (done): every new sandbox or organization gets a `beta-testers`
+   segment (two included keys, plus `plan` is `beta`), and `new-checkout`'s
+   second rule targets it in staging and production. The screenshot script makes
+   its own `early-access` segment so it doesn't clash.
 
 ## Design decisions
 

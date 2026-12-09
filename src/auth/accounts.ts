@@ -5,7 +5,7 @@ import { newId, sha256Hex } from "@/api/ids";
 import { isUniqueViolation } from "@/api/resolve";
 import { demoProjectRows } from "@/api/seed";
 import { getDb } from "@/db/client";
-import { apiKeys, environments, events, flagConfigs, flags, invitations, members, organizations, projects, users } from "@/db/schema";
+import { apiKeys, environments, events, flagConfigs, flags, invitations, members, organizations, projects, segments, users } from "@/db/schema";
 import { newEvent } from "@/webhooks/events";
 
 // What a signed-in person can do before they have a dashboard: claim a
@@ -88,6 +88,7 @@ export async function createOrganization(user: User, name: string) {
         db.insert(members).values({ id: newId("mem"), sandboxId: id, userId: user.id, role: "owner", createdAt: now, updatedAt: now }),
         db.insert(projects).values(demo.project),
         db.insert(environments).values(demo.environments),
+        db.insert(segments).values(demo.segments),
         db.insert(flags).values(demo.flags),
         db.insert(flagConfigs).values(demo.configs),
         db.insert(events).values(newEvent(by, { projectId: null, type: "member.added", diff: { before: null, after: { email: user.email, role: "owner" } } })),

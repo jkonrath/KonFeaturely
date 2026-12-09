@@ -10,8 +10,8 @@ const EVENTS = "/v1/projects/{project}/events";
 type Sandbox = Awaited<ReturnType<typeof newSandbox>>;
 
 const beta = {
-  key: "beta-testers",
-  name: "Beta testers",
+  key: "qa-team",
+  name: "QA team",
   description: "People who opted in to early features.",
   included: ["user-1", "user-2"],
   excluded: ["user-9"],
@@ -32,7 +32,7 @@ async function keyWithRole(s: Sandbox, role: "admin" | "editor" | "viewer") {
 }
 
 /** Turns dark-mode on in an environment, serving "on" to the segment and "off" to everyone else. */
-async function targetSegment(s: Sandbox, env: string, operator = "in_segment", values: unknown[] = ["beta-testers"]) {
+async function targetSegment(s: Sandbox, env: string, operator = "in_segment", values: unknown[] = ["qa-team"]) {
   return contract("PUT", CONFIG, `/v1/projects/demo/flags/dark-mode/environments/${env}`, {
     key: s.server,
     body: {
@@ -65,18 +65,18 @@ describe("segments", () => {
     });
     expect(minimal.json).toMatchObject({ description: null, included: [], excluded: [], match: "all", conditions: [] });
 
-    const byKey = await contract("GET", SEGMENT, "/v1/projects/demo/segments/beta-testers", { key: s.server });
+    const byKey = await contract("GET", SEGMENT, "/v1/projects/demo/segments/qa-team", { key: s.server });
     const byId = await call("GET", `/v1/projects/demo/segments/${created.json.id}`, { key: s.server });
     expect(byId.json).toEqual(byKey.json);
 
-    const list = await contract("GET", SEGMENTS, "/v1/projects/demo/segments?q=beta", { key: s.server });
-    expect(list.json.data.map((x: { key: string }) => x.key)).toEqual(["beta-testers"]);
+    const list = await contract("GET", SEGMENTS, "/v1/projects/demo/segments?q=qa", { key: s.server });
+    expect(list.json.data.map((x: { key: string }) => x.key)).toEqual(["qa-team"]);
 
-    const updated = await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/beta-testers", {
+    const updated = await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/qa-team", {
       key: s.server,
       body: { included: ["user-1", "user-2", "user-3", "user-3"], match: "all" },
     });
-    expect(updated.json).toMatchObject({ included: ["user-1", "user-2", "user-3"], match: "all", name: "Beta testers" });
+    expect(updated.json).toMatchObject({ included: ["user-1", "user-2", "user-3"], match: "all", name: "QA team" });
   });
 
   it("documents its errors", async () => {
@@ -91,12 +91,12 @@ describe("segments", () => {
 
     const badOperator = await contract("POST", SEGMENTS, "/v1/projects/demo/segments", {
       key: s.server,
-      body: { key: "x", name: "X", conditions: [{ attribute: "plan", operator: "in_segment", values: ["beta-testers"] }] },
+      body: { key: "x", name: "X", conditions: [{ attribute: "plan", operator: "in_segment", values: ["qa-team"] }] },
     });
     expect(badOperator.status).toBe(400);
 
     const viewer = await keyWithRole(s, "viewer");
-    const forbidden = await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/beta-testers", { key: viewer, body: { name: "Nope" } });
+    const forbidden = await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/qa-team", { key: viewer, body: { name: "Nope" } });
     expect(forbidden.json.error.code).toBe("insufficient_role");
     const read = await contract("GET", SEGMENTS, "/v1/projects/demo/segments", { key: viewer });
     expect(read.status).toBe(200);
@@ -114,11 +114,11 @@ describe("segments", () => {
     await createBeta(s);
     const ok = await targetSegment(s, "production");
     expect(ok.status).toBe(200);
-    expect(ok.json.rules[0]).toMatchObject({ attribute: null, operator: "in_segment", values: ["beta-testers"] });
+    expect(ok.json.rules[0]).toMatchObject({ attribute: null, operator: "in_segment", values: ["qa-team"] });
 
     const withAttribute = await contract("PUT", CONFIG, "/v1/projects/demo/flags/dark-mode/environments/production", {
       key: s.server,
-      body: { enabled: true, default_variation: "off", off_variation: "off", rules: [{ attribute: "plan", operator: "in_segment", values: ["beta-testers"], variation: "on" }] },
+      body: { enabled: true, default_variation: "off", off_variation: "off", rules: [{ attribute: "plan", operator: "in_segment", values: ["qa-team"], variation: "on" }] },
     });
     expect(withAttribute.json.error).toMatchObject({ code: "invalid_rule", param: "rules[0].attribute" });
 
@@ -141,7 +141,7 @@ describe("segments", () => {
     expect(await darkMode(s, "production", "someone", { plan: "free" })).toMatchObject({ variation: "off", reason: "DEFAULT" });
 
     // A change to the segment applies right away.
-    await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/beta-testers", { key: s.server, body: { excluded: [] } });
+    await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/qa-team", { key: s.server, body: { excluded: [] } });
     expect(await darkMode(s, "production", "user-9", { plan: "beta" })).toMatchObject({ variation: "on" });
 
     const batch = await contract("POST", "/v1/evaluate/batch", "/v1/evaluate/batch", {
@@ -159,7 +159,7 @@ describe("segments", () => {
     const s = await newSandbox();
     await createBeta(s);
     await targetSegment(s, "staging");
-    const blocked = await contract("DELETE", SEGMENT, "/v1/projects/demo/segments/beta-testers", { key: s.server });
+    const blocked = await contract("DELETE", SEGMENT, "/v1/projects/demo/segments/qa-team", { key: s.server });
     expect(blocked.status).toBe(409);
     expect(blocked.json.error.code).toBe("segment_in_use");
     expect(blocked.json.error.message).toContain('"staging"');
@@ -168,9 +168,9 @@ describe("segments", () => {
       key: s.server,
       body: { enabled: false, default_variation: "off", off_variation: "off" },
     });
-    const deleted = await contract("DELETE", SEGMENT, "/v1/projects/demo/segments/beta-testers", { key: s.server });
+    const deleted = await contract("DELETE", SEGMENT, "/v1/projects/demo/segments/qa-team", { key: s.server });
     expect(deleted.status).toBe(204);
-    const gone = await contract("GET", SEGMENT, "/v1/projects/demo/segments/beta-testers", { key: s.server });
+    const gone = await contract("GET", SEGMENT, "/v1/projects/demo/segments/qa-team", { key: s.server });
     expect(gone.status).toBe(404);
   });
 
@@ -184,30 +184,45 @@ describe("segments", () => {
     });
 
     // Not used in production yet, so an editor can change it.
-    const free = await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/beta-testers", { key: editor, body: { name: "Beta" } });
+    const free = await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/qa-team", { key: editor, body: { name: "Beta" } });
     expect(free.status).toBe(200);
 
     await targetSegment(s, "production");
-    const blocked = await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/beta-testers", { key: editor, body: { name: "Beta 2" } });
+    const blocked = await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/qa-team", { key: editor, body: { name: "Beta 2" } });
     expect(blocked.status).toBe(403);
     expect(blocked.json.error.code).toBe("environment_protected");
 
-    const admin = await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/beta-testers", { key: s.server, body: { name: "Beta 2" } });
+    const admin = await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/qa-team", { key: s.server, body: { name: "Beta 2" } });
     expect(admin.status).toBe(200);
   });
 
   it("records segment events", async () => {
     const s = await newSandbox();
     await createBeta(s);
-    await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/beta-testers", { key: s.server, body: { name: "Beta" } });
+    await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/qa-team", { key: s.server, body: { name: "Beta" } });
     // An update that changes nothing records nothing.
-    await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/beta-testers", { key: s.server, body: { name: "Beta" } });
-    await contract("DELETE", SEGMENT, "/v1/projects/demo/segments/beta-testers", { key: s.server });
+    await contract("PATCH", SEGMENT, "/v1/projects/demo/segments/qa-team", { key: s.server, body: { name: "Beta" } });
+    await contract("DELETE", SEGMENT, "/v1/projects/demo/segments/qa-team", { key: s.server });
     const { json } = await contract("GET", EVENTS, "/v1/projects/demo/events", { key: s.server });
     const types = json.data.map((e: { type: string }) => e.type).filter((t: string) => t.startsWith("segment."));
     expect(types).toEqual(["segment.deleted", "segment.updated", "segment.created"]);
     const updated = json.data.find((e: { type: string }) => e.type === "segment.updated");
-    expect(updated.diff).toEqual({ before: { name: "Beta testers" }, after: { name: "Beta" } });
+    expect(updated.diff).toEqual({ before: { name: "QA team" }, after: { name: "Beta" } });
+  });
+
+  it("seeds a demo segment that new-checkout targets", async () => {
+    const s = await newSandbox();
+    const seeded = await contract("GET", SEGMENT, "/v1/projects/demo/segments/beta-testers", { key: s.server });
+    expect(seeded.json).toMatchObject({ included: ["beta-user-1", "beta-user-2"], match: "all", conditions: [{ attribute: "plan", operator: "in", values: ["beta"] }] });
+    for (const env of ["staging", "production"]) {
+      const { json } = await contract("POST", "/v1/evaluate", "/v1/evaluate", {
+        key: s.client,
+        body: { project: "demo", environment: env, flag: "new-checkout", context: { key: "someone", attributes: { plan: "beta" } } },
+      });
+      expect(json).toMatchObject({ variation: "on", reason: "RULE_MATCH" });
+    }
+    const inUse = await contract("DELETE", SEGMENT, "/v1/projects/demo/segments/beta-testers", { key: s.server });
+    expect(inUse.json.error.code).toBe("segment_in_use");
   });
 
   it("deletes segments with their project", async () => {
