@@ -1,9 +1,10 @@
 import type { Rollout, Rule, Variation } from "@/db/schema";
-import type { flagConfigs, flags } from "@/db/schema";
+import type { flagConfigs, flags, segments } from "@/db/schema";
 import { newId } from "./ids";
 
-// What every new sandbox starts with: a demo project, three environments, and
-// four flags set up so that each evaluation reason shows up somewhere.
+// What every new sandbox starts with: a demo project, three environments, a
+// segment, and four flags set up so that each evaluation reason shows up
+// somewhere and one rule targets the segment.
 
 type SeedFlag = {
   key: string;
@@ -39,6 +40,14 @@ const SEED_FLAGS: SeedFlag[] = [
           attribute: "email",
           operator: "ends_with",
           values: ["@konfeaturely.dev"],
+          variation: "on",
+          rollout: null,
+        },
+        {
+          description: "Beta testers",
+          attribute: null,
+          operator: "in_segment",
+          values: ["beta-testers"],
           variation: "on",
           rollout: null,
         },
@@ -110,6 +119,17 @@ const SEED_FLAGS: SeedFlag[] = [
   },
 ];
 
+// The demo segment. new-checkout's second rule targets it in staging and production.
+const SEED_SEGMENT = {
+  key: "beta-testers",
+  name: "Beta testers",
+  description: "People who opted in to early features.",
+  included: ["beta-user-1", "beta-user-2"],
+  excluded: [] as string[],
+  match: "all" as const,
+  conditions: [{ attribute: "plan", operator: "in" as const, values: ["beta"] }],
+};
+
 const SEED_ENVIRONMENTS = [
   { key: "development", name: "Development" },
   { key: "staging", name: "Staging" },
@@ -133,6 +153,7 @@ export function demoProjectRows(sandboxId: string, now: Date) {
   const envs = environmentRows(project.id, now);
   const flagRows: (typeof flags.$inferInsert)[] = [];
   const configRows: (typeof flagConfigs.$inferInsert)[] = [];
+  const segmentRows: (typeof segments.$inferInsert)[] = [{ id: newId("seg"), projectId: project.id, ...SEED_SEGMENT, createdAt: now, updatedAt: now }];
 
   for (const f of SEED_FLAGS) {
     const flagId = newId("flag");
@@ -178,6 +199,6 @@ export function demoProjectRows(sandboxId: string, now: Date) {
     }
   }
 
-  return { project, environments: envs, flags: flagRows, configs: configRows };
+  return { project, environments: envs, segments: segmentRows, flags: flagRows, configs: configRows };
 }
 

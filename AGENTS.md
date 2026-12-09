@@ -90,7 +90,7 @@ There are two repos:
 | `src/webhooks/events.ts` | Audit events: `newEvent`, `diffOf`, and `publish`, which queues webhook deliveries. |
 | `src/webhooks/deliver.ts` | Webhook signing, delivery attempts, the retry schedule, and the retry sweep. |
 | `src/webhooks/url.ts` | Checks that a webhook URL is public HTTPS. |
-| `src/api/seed.ts` | The demo project, environments, and flags every new sandbox starts with. |
+| `src/api/seed.ts` | The demo project, environments, segment, and flags every new sandbox starts with. |
 | `src/eval/engine.ts` | The evaluation engine: rule matching, bucketing, and evaluation order. No HTTP or database code. |
 | `src/api/ids.ts`, `time.ts` | Prefixed IDs, SHA-256 hashing, ISO timestamps. |
 | `src/db/schema.ts` | The Drizzle schema. |
@@ -249,8 +249,9 @@ traffic by integer `weights` that add up to 100, bucketed by a context attribute
 (`bucket_by`, default `key`).
 
 New sandboxes are seeded from `src/api/seed.ts` with a demo project, three
-environments, and four flags set up so every evaluation reason shows up somewhere.
-If you change seed data, keep that property.
+environments, a `beta-testers` segment, and four flags set up so every evaluation
+reason shows up somewhere. `new-checkout`'s second rule targets the segment in
+staging and production. If you change seed data, keep those properties.
 
 ## Evaluation
 
@@ -354,7 +355,9 @@ returns the deployed `commit`.
 Every endpoint in the spec is implemented: health, sandbox, API keys, projects,
 environments, flags (including archive and unarchive), flag configs (including
 toggle), evaluation, webhooks (signed deliveries, retries, test events), and
-audit events, plus rate limits and idempotency keys.
+audit events, plus rate limits and idempotency keys, and segments (reusable groups
+of contexts that rules target with `in_segment` and `not_in_segment`; see
+[.claude/docs/segments.md](.claude/docs/segments.md)).
 
 **Phase 2** (accounts, organizations, roles, and a dashboard) is done:
 the API side (organization, members, invitations, key roles, environment
@@ -376,10 +379,7 @@ TypeScript and Python SDKs in `sdks/` evaluate flags with caching, background
 refresh, and fallbacks to defaults. They aren't published to npm or PyPI yet. See
 [.claude/docs/sdks.md](.claude/docs/sdks.md).
 
-**In flight: segments.** Reusable groups of contexts that flag rules target with
-`in_segment` and `not_in_segment`. The spec, the API, and the dashboard (a
-Segments page and a segment picker in the flag editor) are done; seed data comes
-next. See [.claude/docs/segments.md](.claude/docs/segments.md).
+Nothing else is planned right now.
 
 ## Further docs
 
@@ -396,5 +396,5 @@ decision that needs more than a paragraph here, and link it below.
 - [.claude/docs/dashboard.md](.claude/docs/dashboard.md): how the dashboard calls the API as a member, its pages, and how to add one.
 - [.claude/docs/screenshots.md](.claude/docs/screenshots.md): the dashboard screenshot script, its demo data, and the Actions workflow that runs it.
 - [.claude/docs/sdks.md](.claude/docs/sdks.md): how the TypeScript and Python SDKs cache, refresh, and fall back, and how they're tested.
-- [.claude/docs/segments.md](.claude/docs/segments.md): segments' design decisions and the order of work.
+- [.claude/docs/segments.md](.claude/docs/segments.md): segments' design decisions, where the checks live, and how the feature was built.
 - [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md): Phase 2 design decisions (organizations, roles, protection) and the order of work.

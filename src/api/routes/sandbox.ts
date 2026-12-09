@@ -1,7 +1,7 @@
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { apiKeys, environments, flagConfigs, flags, projects, sandboxes } from "@/db/schema";
+import { apiKeys, environments, flagConfigs, flags, projects, sandboxes, segments } from "@/db/schema";
 import { generateKeySecret } from "../auth";
 import type { AppEnv } from "../env";
 import { defaultSlug, formatApiKey, formatProject, formatSandbox } from "../format";
@@ -52,6 +52,7 @@ export function registerSandbox(app: OpenAPIHono<AppEnv>) {
       db.insert(apiKeys).values([server.row, client.row]),
       db.insert(projects).values(demo.project),
       db.insert(environments).values(demo.environments),
+      db.insert(segments).values(demo.segments),
       db.insert(flags).values(demo.flags),
       db.insert(flagConfigs).values(demo.configs),
     ]);
