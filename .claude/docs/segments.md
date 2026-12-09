@@ -9,15 +9,17 @@ the design decisions and the order the work lands in. The spec
 
 Each step is its own PR, and Jon reviews each one before the next starts.
 
-1. **Spec** (this PR): the segment endpoints and schemas, the two rule operators,
+1. **Spec** (done, PR #22): the segment endpoints and schemas, the two rule operators,
    `segment.*` events, and the `unknown_segment` and `segment_in_use` errors.
-2. **API and engine**: a `segments` table and migration, the routes, segment
-   checks in `src/api/flag-rules.ts`, membership in `src/eval/engine.ts`, events,
-   permissions, cleanup in `deleteOrganization()` and project delete, contract
-   tests, and an SDK check (the SDKs evaluate through the API, so they should need
-   no change).
-3. **Dashboard**: a Segments page per project, and picking a segment in the flag
-   editor's rules.
+2. **API and engine** (done): the `segments` table (migration 0006),
+   `src/api/routes/segments.ts`, segment checks in `src/api/flag-rules.ts`,
+   membership in `src/eval/engine.ts` (see [evaluation.md](evaluation.md)),
+   `segment.*` events, the `segments.write` permission, and cleanup in project
+   delete and `deleteOrganization()`. The SDKs evaluate through the API, so they
+   needed no change. The flag editor already offers the two segment operators,
+   with segment keys typed as values, so it doesn't break on segment rules.
+3. **Dashboard**: a Segments page per project, and a segment picker in the flag
+   editor's rules instead of typed keys.
 4. **Seed and screenshots**: add a demo segment that a seeded rule uses, and
    capture the new pages.
 
@@ -42,5 +44,11 @@ Each step is its own PR, and Jon reviews each one before the next starts.
   allowed when nothing uses the segment (`segment_in_use`, 409).
 - **Limits:** 1,000 keys each in `included` and `excluded`, 20 conditions, 100
   values per condition.
+- **Where checks live:** `checkConfig()` takes the project's segment keys
+  (`segmentKeys()` in `resolve.ts`) and returns `unknown_segment` or
+  `invalid_rule`. `configsUsing()` in `routes/segments.ts` finds the configs whose
+  rules name a segment, for the protection check on `PATCH` and the
+  `segment_in_use` check on `DELETE`. It filters in JavaScript, which is fine at
+  this scale.
 - **Webhooks** still deliver only `flag.*` events. Segment events appear in the
   project events list and the audit log.

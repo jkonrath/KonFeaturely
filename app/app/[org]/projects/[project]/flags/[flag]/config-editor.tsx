@@ -8,7 +8,7 @@ import { Button, Input, Notice, Select, cx, valueText } from "../../../../../_ui
 type ValueType = "string" | "number" | "boolean";
 
 /** A rule as the editor holds it: values as typed text, plus a stable key for React. */
-type DraftRule = Omit<Rule, "values"> & { uid: string; values: string; valueType: ValueType };
+type DraftRule = Omit<Rule, "values" | "attribute"> & { uid: string; attribute: string; values: string; valueType: ValueType };
 type Draft = Omit<ConfigInput, "rules"> & { rules: DraftRule[] };
 
 const OPERATOR_LABELS: Record<Operator, string> = {
@@ -21,9 +21,13 @@ const OPERATOR_LABELS: Record<Operator, string> = {
   lte: "is at most",
   gt: "is greater than",
   gte: "is at least",
+  in_segment: "is in segment",
+  not_in_segment: "is not in segment",
 };
 const NUMERIC: Operator[] = ["lt", "lte", "gt", "gte"];
-const TEXT_ONLY: Operator[] = ["contains", "starts_with", "ends_with"];
+const SEGMENT: Operator[] = ["in_segment", "not_in_segment"];
+// Segment rules take segment keys as text and no attribute.
+const TEXT_ONLY: Operator[] = ["contains", "starts_with", "ends_with", ...SEGMENT];
 
 let counter = 0;
 const uid = () => `r${++counter}`;
@@ -36,6 +40,7 @@ function toDraft(config: FlagConfig): Draft {
     rollout: config.rollout,
     rules: config.rules.map((r) => ({
       ...r,
+      attribute: r.attribute ?? "",
       uid: uid(),
       valueType: (r.values.length ? typeof r.values[0] : "string") as ValueType,
       values: r.values.map(String).join(", "),
@@ -48,9 +53,10 @@ function toInput(draft: Draft): ConfigInput | string {
   const rules: Rule[] = [];
   for (const [i, r] of draft.rules.entries()) {
     const n = i + 1;
-    if (!r.attribute.trim()) return `Rule ${n} needs an attribute to check, such as key, email, or country.`;
+    const isSegment = SEGMENT.includes(r.operator);
+    if (!isSegment && !r.attribute.trim()) return `Rule ${n} needs an attribute to check, such as key, email, or country.`;
     const raw = r.values.split(",").map((v) => v.trim()).filter(Boolean);
-    if (!raw.length) return `Rule ${n} needs at least one value.`;
+    if (!raw.length) return isSegment ? `Rule ${n} needs at least one segment key.` : `Rule ${n} needs at least one value.`;
     let values: (string | number | boolean)[] = raw;
     if (r.valueType === "number") {
       values = raw.map(Number);
@@ -63,7 +69,7 @@ function toInput(draft: Draft): ConfigInput | string {
     rules.push({
       ...(r.id ? { id: r.id } : {}),
       description: r.description?.trim() || null,
-      attribute: r.attribute.trim(),
+      attribute: isSegment ? null : r.attribute.trim(),
       operator: r.operator,
       values,
       variation: r.rollout ? null : r.variation,
@@ -216,10 +222,10 @@ export function ConfigEditor({
                   <span className="text-sm text-zinc-600">If</span>
                   <Input
                     aria-label={`Rule ${i + 1} attribute`}
-                    placeholder="attribute"
+                    placeholder={SEGMENT.includes(r.operator) ? "the context" : "attribute"}
                     className="font-mono"
-                    value={r.attribute}
-                    disabled={readOnly}
+                    value={SEGMENT.includes(r.operator) ? "" : r.attribute}
+                    disabled={readOnly || SEGMENT.includes(r.operator)}
                     onChange={(e) => updateRule(i, { attribute: e.target.value })}
                   />
                   <Select
@@ -240,7 +246,7 @@ export function ConfigEditor({
                   </Select>
                   <Input
                     aria-label={`Rule ${i + 1} values`}
-                    placeholder={r.valueType === "number" ? "100" : "US, CA"}
+                    placeholder={SEGMENT.includes(r.operator) ? "beta-testers" : r.valueType === "number" ? "100" : "US, CA"}
                     value={r.values}
                     disabled={readOnly}
                     onChange={(e) => updateRule(i, { values: e.target.value })}

@@ -9,11 +9,15 @@ export type FlagValue = boolean | string | number | Record<string, unknown> | un
 export type Variation = { key: string; name?: string | null; value: FlagValue };
 export type RolloutWeight = { variation: string; weight: number };
 export type Rollout = { bucket_by: string; weights: RolloutWeight[] };
-export type RuleOperator = "in" | "not_in" | "contains" | "starts_with" | "ends_with" | "lt" | "lte" | "gt" | "gte";
+export type ConditionOperator = "in" | "not_in" | "contains" | "starts_with" | "ends_with" | "lt" | "lte" | "gt" | "gte";
+export type SegmentOperator = "in_segment" | "not_in_segment";
+export type RuleOperator = ConditionOperator | SegmentOperator;
+export type Condition = { attribute: string; operator: ConditionOperator; values: (string | number | boolean)[] };
 export type Rule = {
   id: string;
   description: string | null;
-  attribute: string;
+  // Null for the segment operators, whose values are segment keys.
+  attribute: string | null;
   operator: RuleOperator;
   values: (string | number | boolean)[];
   variation: string | null;
@@ -242,6 +246,27 @@ export const flagConfigs = sqliteTable(
   (t) => [primaryKey({ columns: [t.flagId, t.environmentId] }), index("flag_configs_environment").on(t.environmentId)],
 );
 
+// A reusable group of contexts in a project, the same in every environment.
+// Flag rules point at segments by key (keys never change). See
+// .claude/docs/segments.md.
+export const segments = sqliteTable(
+  "segments",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id").notNull(),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    included: text("included", { mode: "json" }).$type<string[]>().notNull(),
+    excluded: text("excluded", { mode: "json" }).$type<string[]>().notNull(),
+    match: text("match", { enum: ["all", "any"] }).notNull(),
+    conditions: text("conditions", { mode: "json" }).$type<Condition[]>().notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [uniqueIndex("segments_project_key").on(t.projectId, t.key)],
+);
+
 // One row per API key (or client IP, for unauthenticated routes) per minute.
 export const rateLimits = sqliteTable(
   "rate_limits",
@@ -284,6 +309,9 @@ export const EVENT_TYPES = [
   "invitation.revoked",
   "api_key.created",
   "api_key.revoked",
+  "segment.created",
+  "segment.updated",
+  "segment.deleted",
   "webhook.test",
 ] as const;
 

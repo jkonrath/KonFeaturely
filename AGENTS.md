@@ -77,7 +77,7 @@ There are two repos:
 | `src/api/errors.ts` | `ApiError` and the error response shape. Error types and codes mirror the spec's enums. |
 | `src/api/schemas.ts` | Zod versions of the spec's request schemas. |
 | `src/api/format.ts` | Turns database rows into the spec's response shapes (snake_case, ISO 8601 times). |
-| `src/api/resolve.ts` | Looks up projects, environments, and flags by ID or key. |
+| `src/api/resolve.ts` | Looks up projects, environments, flags, and segments by ID or key, and loads a project's segments. |
 | `src/api/pagination.ts` | Cursor pagination helper. |
 | `src/api/flag-rules.ts` | Validation for variations, targeting rules, and rollouts (the 422 checks). |
 | `src/api/rate-limit.ts` | Rate limit middleware: 60 requests per minute per key, `X-RateLimit-*` headers. |
@@ -173,7 +173,8 @@ maps each action to the lowest role that can take it, and it must match the
 "Roles and permissions" table in the spec's overview. Every handler that writes,
 or reads webhooks, API keys, or invitations, starts with `authorize(c, action)`.
 Flag config writes call `authorizeConfigChange(c, env)` instead, which also
-applies environment protection. Reads anyone in the organization can make need
+applies environment protection. Segment changes call it too, for every
+environment where a rule uses the segment. Reads anyone in the organization can make need
 no check. Only owners can make someone an owner or change an owner, and an
 organization always keeps at least one owner (`last_owner`, 409).
 
@@ -183,8 +184,8 @@ organization always keeps at least one owner (`last_owner`, 409).
   after. The Zod schemas validate input, but the spec is what clients and docs see,
   and the tests check responses against it.
 - **IDs and keys.** IDs are prefixed random strings (`sbx_`, `key_`, `proj_`,
-  `env_`, `flag_`, `rule_`, `req_`). Projects, environments, and flags also have a
-  user-chosen `key`. Path parameters accept either; keys can't contain
+  `env_`, `flag_`, `seg_`, `rule_`, `req_`). Projects, environments, flags, and
+  segments also have a user-chosen `key`. Path parameters accept either; keys can't contain
   underscores, so the two never collide.
 - **API key secrets** start with `kf_sk_` (server) or `kf_ck_` (client). Only the
   SHA-256 hash and a 10-character prefix are stored. The secret is shown once.
@@ -201,7 +202,7 @@ organization always keeps at least one owner (`last_owner`, 409).
   `src/api/sandbox-cleanup.ts`.
 - **Uniqueness conflicts:** catch the insert error with `isUniqueViolation()` and
   throw a 409 `key_already_exists`.
-- **Audit events:** a handler that changes a flag, flag config, environment
+- **Audit events:** a handler that changes a flag, flag config, segment, environment
   protection, the organization, a member, an invitation, or an API key inserts a
   `newEvent(c.var.auth, {...})` row in the same batch as the change, then calls
   `publish()` for flag events. Skip both when nothing changed.
@@ -228,18 +229,22 @@ Defined in `src/db/schema.ts`. All tables are SQLite; JSON columns are stored as
 | `flags` | `id`, `project_id`, `key`, `type`, `variations` (JSON), `tags` (JSON), `archived_at` | Unique on (`project_id`, `key`). Types: `boolean`, `string`, `number`, `json`. Boolean flags default to `on`/`off` variations. |
 | `rate_limits` | (`bucket`, `window_start`), `count` | One row per key or IP per minute. Old windows are pruned. |
 | `idempotency_keys` | (`scope`, `key`), `request_hash`, `status`, `response_status`, `response_body` | Saved POST responses. Ignored and pruned after 24 hours. |
+| `segments` | `id`, `project_id`, `key`, `name`, `included` (JSON), `excluded` (JSON), `match` (`all` or `any`), `conditions` (JSON) | Unique on (`project_id`, `key`). The same in every environment. Rules name segments by key. Can't be deleted while a rule uses it. |
 | `flag_configs` | (`flag_id`, `environment_id`), `enabled`, `default_variation`, `off_variation`, `rules` (JSON), `rollout` (JSON) | One row per flag per environment, created whenever a flag or an environment is created. |
 | `events` | `id`, `sandbox_id`, `project_id` (null for org-wide events), `type`, `flag_id`, `environment_id`, `actor_type`, `actor_id`, `actor_name`, `actor_key_id`, `diff` (JSON) | The audit log. Also holds `webhook.test` events, which are never listed. |
 | `webhooks` | `id`, `project_id`, `url`, `events` (JSON), `secret`, `enabled` | Webhook endpoints. |
 | `webhook_deliveries` | `id`, `webhook_id`, `event_id`, `status`, `attempts`, `response_code`, `next_attempt_at` | One per event per endpoint. Retried until it succeeds or reaches 5 attempts. |
 
-Hierarchy: organization (sandbox) → API keys, members, invitations, and projects → environments, flags, webhooks, and
+Hierarchy: organization (sandbox) → API keys, members, invitations, and projects → environments, flags, segments, webhooks, and
 events → one flag config for each (flag, environment) pair, and deliveries per
 webhook.
 
 A **rule** matches one context `attribute` with an `operator` (`in`, `not_in`,
 `contains`, `starts_with`, `ends_with`, `lt`, `lte`, `gt`, `gte`) against
-`values`, and serves either a `variation` or a `rollout`. A **rollout** splits
+`values`, or checks segment membership (`in_segment`, `not_in_segment`, with
+segment keys as `values` and a null `attribute`), and serves either a
+`variation` or a `rollout`. A **segment** is a named group of contexts: listed
+keys plus attribute conditions (all or any must match). A **rollout** splits
 traffic by integer `weights` that add up to 100, bucketed by a context attribute
 (`bucket_by`, default `key`).
 
@@ -251,7 +256,8 @@ If you change seed data, keep that property.
 
 `src/eval/engine.ts` decides which variation a context gets. The order is fixed
 and the docs depend on it: archived or missing flag (`FLAG_NOT_FOUND`), flag off
-(`OFF`), rules top to bottom with the first match winning (`RULE_MATCH`), the
+(`OFF`), rules top to bottom with the first match winning (`RULE_MATCH`; a rule
+can check segment membership), the
 environment's rollout (`ROLLOUT`), then the default variation (`DEFAULT`).
 Bucketing is deterministic, so the same flag and context always get the same
 variation. `src/api/routes/evaluate.ts` only loads rows and calls the engine.
@@ -371,8 +377,8 @@ refresh, and fallbacks to defaults. They aren't published to npm or PyPI yet. Se
 [.claude/docs/sdks.md](.claude/docs/sdks.md).
 
 **In flight: segments.** Reusable groups of contexts that flag rules target with
-`in_segment` and `not_in_segment`. The spec is written; the API, dashboard, and seed
-data come next. See [.claude/docs/segments.md](.claude/docs/segments.md).
+`in_segment` and `not_in_segment`. The spec and the API are done; a Segments page
+in the dashboard and seed data come next. See [.claude/docs/segments.md](.claude/docs/segments.md).
 
 ## Further docs
 

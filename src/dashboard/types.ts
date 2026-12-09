@@ -38,7 +38,7 @@ export type Flag = {
   updated_at: string;
 };
 
-export const OPERATORS = ["in", "not_in", "contains", "starts_with", "ends_with", "lt", "lte", "gt", "gte"] as const;
+export const OPERATORS = ["in", "not_in", "contains", "starts_with", "ends_with", "lt", "lte", "gt", "gte", "in_segment", "not_in_segment"] as const;
 export type Operator = (typeof OPERATORS)[number];
 
 export type Rollout = { bucket_by?: string; weights: { variation: string; weight: number }[] };
@@ -46,7 +46,8 @@ export type Rollout = { bucket_by?: string; weights: { variation: string; weight
 export type Rule = {
   id?: string;
   description: string | null;
-  attribute: string;
+  /** Null for the segment operators. */
+  attribute: string | null;
   operator: Operator;
   values: (string | number | boolean)[];
   variation: string | null;

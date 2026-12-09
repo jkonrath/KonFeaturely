@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { environments, flags, projects } from "@/db/schema";
+import { environments, flags, projects, segments } from "@/db/schema";
 import { ApiError } from "./errors";
 
 // Path parameters accept an ID (proj_..., env_..., flag_...) or a key. Keys
@@ -42,6 +42,28 @@ export async function findFlagOrNull(projectId: string, ref: string) {
 
 export async function findFlag(projectId: string, ref: string, param = "flag") {
   return (await findFlagOrNull(projectId, ref)) ?? notFound("flag", ref, param);
+}
+
+export async function findSegment(projectId: string, ref: string, param = "segment") {
+  const byId = ref.startsWith("seg_");
+  const [row] = await getDb()
+    .select()
+    .from(segments)
+    .where(and(eq(segments.projectId, projectId), byId ? eq(segments.id, ref) : eq(segments.key, ref)))
+    .limit(1);
+  return row ?? notFound("segment", ref, param);
+}
+
+/** The keys of every segment in a project. */
+export async function segmentKeys(projectId: string) {
+  const rows = await getDb().select({ key: segments.key }).from(segments).where(eq(segments.projectId, projectId));
+  return new Set(rows.map((r) => r.key));
+}
+
+/** A project's segments by key, for the evaluation engine. */
+export async function segmentsByKey(projectId: string) {
+  const rows = await getDb().select().from(segments).where(eq(segments.projectId, projectId));
+  return new Map(rows.map((s) => [s.key, s]));
 }
 
 /** True when a write failed because of a UNIQUE index. */

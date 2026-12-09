@@ -11,6 +11,7 @@ import {
   members,
   projects,
   sandboxes,
+  segments,
   webhookDeliveries,
   webhooks,
 } from "@/db/schema";
@@ -40,6 +41,7 @@ async function deleteOrganization(id: string) {
     // Rows from before Phase 2 have no sandbox_id, so match on the project too.
     db.delete(events).where(or(eq(events.sandboxId, id), inArray(events.projectId, projectIds))),
     db.delete(flags).where(inArray(flags.projectId, projectIds)),
+    db.delete(segments).where(inArray(segments.projectId, projectIds)),
     db.delete(environments).where(inArray(environments.projectId, projectIds)),
     db.delete(projects).where(eq(projects.sandboxId, id)),
     db.delete(apiKeys).where(eq(apiKeys.sandboxId, id)),

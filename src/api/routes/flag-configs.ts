@@ -8,7 +8,7 @@ import type { AppEnv, Auth } from "../env";
 import { allowEmptyJsonBody } from "../empty-body";
 import { checkConfig } from "../flag-rules";
 import { formatFlagConfig } from "../format";
-import { findEnvironment, findFlag, findProject } from "../resolve";
+import { findEnvironment, findFlag, findProject, segmentKeys } from "../resolve";
 import { ok, Rollout, RuleInput } from "../schemas";
 
 const ConfigParams = z.object({ project: z.string(), flag: z.string(), environment: z.string() });
@@ -104,7 +104,7 @@ export function registerFlagConfigs(app: OpenAPIHono<AppEnv>) {
     const { project, flag, env, config } = await loadConfig(c.var.auth.sandboxId, c.req.valid("param"));
     authorizeConfigChange(c, env);
     const body = c.req.valid("json");
-    const { rules, rollout } = checkConfig(flag.variations, body);
+    const { rules, rollout } = checkConfig(flag.variations, body, await segmentKeys(project.id));
     const updated = {
       ...config,
       enabled: body.enabled,

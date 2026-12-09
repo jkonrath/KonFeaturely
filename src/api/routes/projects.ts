@@ -1,7 +1,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { environments, events, flagConfigs, flags, projects, webhookDeliveries, webhooks } from "@/db/schema";
+import { environments, events, flagConfigs, flags, projects, segments, webhookDeliveries, webhooks } from "@/db/schema";
 import { authorize } from "../auth";
 import type { AppEnv } from "../env";
 import { ApiError } from "../errors";
@@ -124,6 +124,7 @@ export function registerProjects(app: OpenAPIHono<AppEnv>) {
       db.delete(webhooks).where(eq(webhooks.projectId, project.id)),
       db.delete(events).where(eq(events.projectId, project.id)),
       db.delete(flags).where(eq(flags.projectId, project.id)),
+      db.delete(segments).where(eq(segments.projectId, project.id)),
       db.delete(environments).where(eq(environments.projectId, project.id)),
       db.delete(projects).where(eq(projects.id, project.id)),
     ]);
