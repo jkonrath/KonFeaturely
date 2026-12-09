@@ -7,7 +7,7 @@ import type { Flag } from "@/dashboard/types";
 import { setArchived, updateFlag } from "../../../../../actions";
 import { ActionForm, SubmitButton } from "../../../../../_ui/client";
 import { Badge, Card, CardHeader, Code, Field, Input, Notice, Textarea, cx, valueText } from "../../../../../_ui/ui";
-import { loadConfigs, loadProject, lockReason } from "../../data";
+import { loadConfigs, loadProject, loadSegments, lockReason } from "../../data";
 import { ConfigEditor } from "./config-editor";
 
 type Props = { params: Promise<{ org: string; project: string; flag: string }>; searchParams: Promise<{ env?: string }> };
@@ -24,7 +24,7 @@ export default async function FlagPage({ params, searchParams }: Props) {
   if (!flagResult.ok) notFound();
   const flag = flagResult.data;
   const { environments } = await loadProject(m.auth, project);
-  const configs = await loadConfigs(m.auth, project, flag.key, environments);
+  const [configs, segments] = await Promise.all([loadConfigs(m.auth, project, flag.key, environments), loadSegments(m.auth, project)]);
   const current = environments.find((e) => e.key === env) ?? environments[0];
   const config = configs.get(current.id)!;
   const base = `/app/${org}/projects/${project}/flags`;
@@ -97,6 +97,7 @@ export default async function FlagPage({ params, searchParams }: Props) {
         environment={{ key: current.key, name: current.name }}
         variations={flag.variations}
         config={config}
+        segments={segments.map((sg) => ({ key: sg.key, name: sg.name }))}
         lock={flag.archived ? "This flag is archived." : lockReason(m.member.role, current)}
       />
 

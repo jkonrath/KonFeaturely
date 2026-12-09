@@ -362,7 +362,7 @@ protection, the org audit log) and sign-in (email links and GitHub, claiming a
 sandbox, creating an organization, accepting an invitation). Sign-in methods only
 appear once their environment variables are set; see
 [.claude/docs/auth.md](.claude/docs/auth.md). The dashboard covers everything
-the API does: projects, flags, the flag editor (rules and rollouts),
+the API does: projects, flags, the flag editor (rules and rollouts), segments,
 environments and protection, webhooks, API keys, members and invitations
 (including making owners), the audit log, and organization settings.
 `npm run screenshots` captures every dashboard page for the docs; see
@@ -377,8 +377,9 @@ refresh, and fallbacks to defaults. They aren't published to npm or PyPI yet. Se
 [.claude/docs/sdks.md](.claude/docs/sdks.md).
 
 **In flight: segments.** Reusable groups of contexts that flag rules target with
-`in_segment` and `not_in_segment`. The spec and the API are done; a Segments page
-in the dashboard and seed data come next. See [.claude/docs/segments.md](.claude/docs/segments.md).
+`in_segment` and `not_in_segment`. The spec, the API, and the dashboard (a
+Segments page and a segment picker in the flag editor) are done; seed data comes
+next. See [.claude/docs/segments.md](.claude/docs/segments.md).
 
 ## Further docs
 
