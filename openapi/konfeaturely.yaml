@@ -58,6 +58,7 @@ info:
     | Evaluate flags | Yes | Yes | Yes | Yes |
     | Read the organization, members, projects, environments, flags, flag configs, and events | Yes | Yes | Yes | Yes |
     | Create, change, archive, and unarchive flags | | Yes | Yes | Yes |
+    | Create, change, and delete segments | | Yes | Yes | Yes |
     | Change flag configs in an unprotected environment | | Yes | Yes | Yes |
     | Change flag configs in a protected environment | | If allowed | If allowed | Yes |
     | Create, change, and delete projects and environments | | | Yes | Yes |
@@ -82,11 +83,15 @@ info:
     doesn't change who can read it or evaluate flags in it. A change that the
     protection blocks fails with a `403` and the code `environment_protected`.
 
+    Protection also covers segments. Changing a segment that a rule uses in a
+    protected environment changes who gets what there, so it needs a role that the
+    environment allows, just like changing that flag config.
+
     ## IDs and keys
 
     Every resource has a prefixed ID, such as `proj_`, `env_`, or `flag_`. Projects,
-    environments, and flags also have a human-readable `key`. Path parameters for those
-    three resources accept either the ID or the key, so `/v1/projects/demo` and
+    environments, flags, and segments also have a human-readable `key`. Path parameters
+    for those resources accept either the ID or the key, so `/v1/projects/demo` and
     `/v1/projects/proj_2Zx8Qm4TfLk9` address the same project.
 
     ## Pagination
@@ -180,6 +185,22 @@ tags:
       A flag's definition (its key, type, and variations) is shared by every
       environment. Whether it's on, and who gets which variation, is set per
       environment in the flag config.
+  - name: Segments
+    description: |
+      A segment is a named group of contexts, such as "Beta testers" or "EU customers
+      on the Pro plan", that you define once and target from any flag in the project.
+      A segment is the same in every environment.
+
+      A context is in a segment when:
+
+      1. its key is in the segment's `included` list, or
+      2. its key isn't in the `excluded` list, and the segment's `conditions` match.
+         With `match: all`, every condition must match; with `match: any`, one is
+         enough. A segment with no conditions holds only its `included` keys.
+
+      Conditions compare context attributes the same way flag rules do. To target a
+      segment, give a flag rule the operator `in_segment` or `not_in_segment` and the
+      segment keys as its `values`.
   - name: Flag configs
     description: |
       The per-environment part of a flag: whether it's on, its targeting rules, its
@@ -191,7 +212,7 @@ tags:
 
       1. If the flag doesn't exist or is archived, the result is `FLAG_NOT_FOUND`.
       2. If the flag is off in the environment, the result is the off variation (`OFF`).
-      3. Rules are checked top to bottom. The first rule that matches decides the result (`RULE_MATCH`).
+      3. Rules are checked top to bottom. The first rule that matches decides the result (`RULE_MATCH`). A rule can check a context attribute or whether the context is in a segment.
       4. If no rule matches and there's a rollout, the context is bucketed into a variation (`ROLLOUT`).
       5. Otherwise, the result is the default variation (`DEFAULT`).
   - name: Webhooks
@@ -1741,7 +1762,8 @@ paths:
         anything you leave out is reset (`rules` to an empty list, `rollout` to `null`).
 
         Rules without an `id` get a new one. Every variation you name must be one of the
-        flag's variation keys, and a rollout's weights must add up to 100.
+        flag's variation keys, every segment you name must exist in the project, and a
+        rollout's weights must add up to 100.
       tags: [Flag configs]
       requestBody:
         required: true
@@ -1758,6 +1780,10 @@ paths:
                   attribute: email
                   operator: ends_with
                   values: ['@konfeaturely.dev']
+                  variation: 'on'
+                - description: Beta testers
+                  operator: in_segment
+                  values: [beta-testers]
                   variation: 'on'
               rollout:
                 bucket_by: key
@@ -1879,6 +1905,255 @@ paths:
           $ref: '#/components/responses/IdempotencyKeyInUse'
         '422':
           $ref: '#/components/responses/IdempotencyKeyMismatch'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/segments:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+    get:
+      operationId: listSegments
+      summary: List segments
+      description: Lists a project's segments, newest first.
+      tags: [Segments]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Q'
+        - $ref: '#/components/parameters/UpdatedAfter'
+      responses:
+        '200':
+          description: A page of segments.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SegmentList'
+              example:
+                data:
+                  - id: seg_3Lk7Vp2QxRm8
+                    project_id: proj_2Zx8Qm4TfLk9
+                    key: beta-testers
+                    name: Beta testers
+                    description: People who opted in to early features.
+                    included: [user-1042, user-2210]
+                    excluded: []
+                    match: all
+                    conditions:
+                      - attribute: plan
+                        operator: in
+                        values: [beta]
+                    created_at: '2026-12-09T09:00:00Z'
+                    updated_at: '2026-12-09T09:00:00Z'
+                has_more: false
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      operationId: createSegment
+      summary: Create a segment
+      description: |
+        Creates a segment. Nothing uses it until a flag rule targets it with
+        `in_segment` or `not_in_segment`.
+      tags: [Segments]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SegmentCreate'
+            examples:
+              list:
+                summary: A fixed list of context keys
+                value:
+                  key: launch-partners
+                  name: Launch partners
+                  included: [acct-118, acct-245, acct-903]
+              conditions:
+                summary: Conditions on context attributes
+                value:
+                  key: beta-testers
+                  name: Beta testers
+                  description: People who opted in to early features.
+                  included: [user-1042, user-2210]
+                  excluded: [user-0007]
+                  match: any
+                  conditions:
+                    - attribute: plan
+                      operator: in
+                      values: [beta]
+                    - attribute: email
+                      operator: ends_with
+                      values: ['@konfeaturely.dev']
+      responses:
+        '201':
+          description: The segment was created.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Segment'
+              example:
+                id: seg_3Lk7Vp2QxRm8
+                project_id: proj_2Zx8Qm4TfLk9
+                key: beta-testers
+                name: Beta testers
+                description: People who opted in to early features.
+                included: [user-1042, user-2210]
+                excluded: [user-0007]
+                match: any
+                conditions:
+                  - attribute: plan
+                    operator: in
+                    values: [beta]
+                  - attribute: email
+                    operator: ends_with
+                    values: ['@konfeaturely.dev']
+                created_at: '2026-12-09T09:00:00Z'
+                updated_at: '2026-12-09T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/projects/{project}/segments/{segment}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectRef'
+      - $ref: '#/components/parameters/SegmentRef'
+    get:
+      operationId: getSegment
+      summary: Get a segment
+      tags: [Segments]
+      responses:
+        '200':
+          description: The segment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Segment'
+              example:
+                id: seg_3Lk7Vp2QxRm8
+                project_id: proj_2Zx8Qm4TfLk9
+                key: beta-testers
+                name: Beta testers
+                description: People who opted in to early features.
+                included: [user-1042, user-2210]
+                excluded: [user-0007]
+                match: any
+                conditions:
+                  - attribute: plan
+                    operator: in
+                    values: [beta]
+                  - attribute: email
+                    operator: ends_with
+                    values: ['@konfeaturely.dev']
+                created_at: '2026-12-09T09:00:00Z'
+                updated_at: '2026-12-09T09:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    patch:
+      operationId: updateSegment
+      summary: Update a segment
+      description: |
+        Changes a segment. Send only the fields you want to change. A list you send
+        replaces the whole list, so to add one key to `included`, send the full list
+        with the new key in it. A segment's key can't change.
+
+        The change applies right away to every flag rule that uses the segment, in
+        every environment. If a rule in a protected environment uses the segment, the
+        change needs a role that the environment allows, or it fails with a `403` and
+        the code `environment_protected`.
+      tags: [Segments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SegmentUpdate'
+            example:
+              included: [user-1042, user-2210, user-3381]
+      responses:
+        '200':
+          description: The updated segment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Segment'
+              example:
+                id: seg_3Lk7Vp2QxRm8
+                project_id: proj_2Zx8Qm4TfLk9
+                key: beta-testers
+                name: Beta testers
+                description: People who opted in to early features.
+                included: [user-1042, user-2210, user-3381]
+                excluded: [user-0007]
+                match: any
+                conditions:
+                  - attribute: plan
+                    operator: in
+                    values: [beta]
+                  - attribute: email
+                    operator: ends_with
+                    values: ['@konfeaturely.dev']
+                created_at: '2026-12-09T09:00:00Z'
+                updated_at: '2026-12-09T09:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: deleteSegment
+      summary: Delete a segment
+      description: |
+        Deletes a segment. You can't delete a segment that a flag rule still uses in
+        any environment: remove it from those rules first.
+      tags: [Segments]
+      responses:
+        '204':
+          description: The segment was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/SegmentInUse'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -2672,6 +2947,14 @@ components:
       schema:
         type: string
       example: new-checkout
+    SegmentRef:
+      name: segment
+      in: path
+      required: true
+      description: The segment's ID or key.
+      schema:
+        type: string
+      example: beta-testers
     WebhookRef:
       name: webhook
       in: path
@@ -2859,6 +3142,19 @@ components:
               message: An organization needs at least one owner. Make someone else an owner first.
               param: null
               request_id: req_4Kd8Rn2WvLp6
+    SegmentInUse:
+      description: A flag rule still uses the segment.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: conflict_error
+              code: segment_in_use
+              message: Segment "beta-testers" is used by a rule of flag "new-checkout" in "production". Remove it from that rule first.
+              param: null
+              request_id: req_8Wr3Tn6KcPz2
     UnprocessableEntity:
       description: |
         The request was well formed, but its values don't make sense together, or its
@@ -3486,21 +3782,170 @@ components:
               items:
                 $ref: '#/components/schemas/Flag'
 
-    RuleOperator:
+    ConditionOperator:
       type: string
       enum: [in, not_in, contains, starts_with, ends_with, lt, lte, gt, gte]
       description: |
-        How the context attribute is compared with `values`. The rule matches if the
-        comparison is true for any of the values (for `not_in`, if the attribute equals
-        none of them).
+        How the context attribute is compared with `values`. The rule or condition
+        matches if the comparison is true for any of the values (for `not_in`, if the
+        attribute equals none of them).
 
         - `in`, `not_in`: exact match
         - `contains`, `starts_with`, `ends_with`: string comparison
         - `lt`, `lte`, `gt`, `gte`: number comparison
 
-        If the attribute is a list, the rule matches when any item in it does. If
-        the context doesn't have the attribute, the rule doesn't match, even for
-        `not_in`.
+        If the attribute is a list, it matches when any item in it does. If the
+        context doesn't have the attribute, it doesn't match, even for `not_in`.
+
+    RuleOperator:
+      type: string
+      enum: [in, not_in, contains, starts_with, ends_with, lt, lte, gt, gte, in_segment, not_in_segment]
+      description: |
+        The attribute operators work as described under `ConditionOperator`. The
+        segment operators check segment membership instead of an attribute, and
+        their `values` are segment keys:
+
+        - `in_segment`: the context is in at least one of the segments.
+        - `not_in_segment`: the context is in none of the segments.
+
+    SegmentMatch:
+      type: string
+      enum: [all, any]
+      default: all
+      description: Whether every condition must match (`all`) or one is enough (`any`).
+
+    SegmentCondition:
+      type: object
+      required: [attribute, operator, values]
+      additionalProperties: false
+      properties:
+        attribute:
+          type: string
+          description: The context attribute to check. Use `key` to match the context key.
+        operator:
+          $ref: '#/components/schemas/ConditionOperator'
+        values:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: [string, number, boolean]
+
+    Segment:
+      type: object
+      required: [id, project_id, key, name, description, included, excluded, match, conditions, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          pattern: ^seg_
+        project_id:
+          type: string
+          pattern: ^proj_
+        key:
+          $ref: '#/components/schemas/ResourceKey'
+        name:
+          type: string
+        description:
+          type: [string, 'null']
+        included:
+          type: array
+          description: Context keys that are always in the segment.
+          items:
+            type: string
+        excluded:
+          type: array
+          description: Context keys that are never in the segment, unless they're also in `included`.
+          items:
+            type: string
+        match:
+          $ref: '#/components/schemas/SegmentMatch'
+        conditions:
+          type: array
+          items:
+            $ref: '#/components/schemas/SegmentCondition'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    SegmentCreate:
+      type: object
+      required: [key, name]
+      additionalProperties: false
+      properties:
+        key:
+          $ref: '#/components/schemas/ResourceKey'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: [string, 'null']
+          maxLength: 500
+        included:
+          type: array
+          maxItems: 1000
+          default: []
+          items:
+            type: string
+            minLength: 1
+        excluded:
+          type: array
+          maxItems: 1000
+          default: []
+          items:
+            type: string
+            minLength: 1
+        match:
+          $ref: '#/components/schemas/SegmentMatch'
+        conditions:
+          type: array
+          maxItems: 20
+          default: []
+          items:
+            $ref: '#/components/schemas/SegmentCondition'
+
+    SegmentUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: [string, 'null']
+          maxLength: 500
+        included:
+          type: array
+          maxItems: 1000
+          items:
+            type: string
+            minLength: 1
+        excluded:
+          type: array
+          maxItems: 1000
+          items:
+            type: string
+            minLength: 1
+        match:
+          $ref: '#/components/schemas/SegmentMatch'
+        conditions:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/SegmentCondition'
+
+    SegmentList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Segment'
 
     Rollout:
       type: object
@@ -3535,8 +3980,11 @@ components:
 
     RuleInput:
       type: object
-      required: [attribute, operator, values]
-      description: Exactly one of `variation` or `rollout` must be set.
+      required: [operator, values]
+      description: |
+        Exactly one of `variation` or `rollout` must be set. Attribute operators need
+        an `attribute`; the segment operators (`in_segment`, `not_in_segment`) don't
+        take one.
       additionalProperties: false
       properties:
         id:
@@ -3547,13 +3995,16 @@ components:
           type: [string, 'null']
           maxLength: 200
         attribute:
-          type: string
-          description: The context attribute to check. Use `key` to match the context key.
+          type: [string, 'null']
+          description: |
+            The context attribute to check. Use `key` to match the context key. Leave
+            it out, or send `null`, for `in_segment` and `not_in_segment`.
         operator:
           $ref: '#/components/schemas/RuleOperator'
         values:
           type: array
           minItems: 1
+          description: The values to compare with, or segment keys for the segment operators.
           items:
             type: [string, number, boolean]
         variation:
@@ -3575,7 +4026,8 @@ components:
         description:
           type: [string, 'null']
         attribute:
-          type: string
+          type: [string, 'null']
+          description: '`null` for the segment operators.'
         operator:
           $ref: '#/components/schemas/RuleOperator'
         values:
@@ -3773,6 +4225,9 @@ components:
         - invitation.revoked
         - api_key.created
         - api_key.revoked
+        - segment.created
+        - segment.updated
+        - segment.deleted
         - webhook.test
       description: |
         - `flag.created`: a flag was created.
@@ -3789,10 +4244,11 @@ components:
         - `invitation.revoked`: an invitation was revoked.
         - `api_key.created`: an API key was created.
         - `api_key.revoked`: an API key was revoked.
+        - `segment.created`, `segment.updated`, `segment.deleted`: a segment was created, changed, or deleted.
         - `webhook.test`: sent by the test endpoint. It never appears in the event log.
 
-        The project events endpoint lists the `flag.*` and `environment.protection.updated`
-        events in that project. The audit log lists all of them. Webhooks deliver only
+        The project events endpoint lists the `flag.*`, `segment.*`, and
+        `environment.protection.updated` events in that project. The audit log lists all of them. Webhooks deliver only
         the `flag.*` events.
 
     SubscribableEventType:
@@ -4043,8 +4499,10 @@ components:
         - last_environment
         - last_owner
         - variation_in_use
+        - segment_in_use
         - idempotency_key_in_use
         - unknown_variation
+        - unknown_segment
         - invalid_variations
         - invalid_rollout_weights
         - invalid_rule
@@ -4077,11 +4535,13 @@ components:
         | `last_environment` | 409 | You can't delete a project's last environment. |
         | `last_owner` | 409 | You can't remove or demote an organization's last owner. |
         | `variation_in_use` | 409 | A flag config still uses the variation you tried to remove. |
+        | `segment_in_use` | 409 | A flag rule still uses the segment you tried to delete. |
         | `idempotency_key_in_use` | 409 | A request with this idempotency key is still in progress. |
         | `unknown_variation` | 422 | A config, rule, or rollout names a variation the flag doesn't have. |
+        | `unknown_segment` | 422 | A rule names a segment that doesn't exist in the project. |
         | `invalid_variations` | 422 | Variation values don't match the flag type, or variation keys repeat. |
         | `invalid_rollout_weights` | 422 | Rollout weights don't add up to 100. |
-        | `invalid_rule` | 422 | A rule sets both or neither of `variation` and `rollout`. |
+        | `invalid_rule` | 422 | A rule sets both or neither of `variation` and `rollout`, or it has no `attribute` with an attribute operator, or one with a segment operator. |
         | `invalid_webhook_url` | 422 | The webhook URL isn't HTTPS, or it points to localhost or a private address. |
         | `role_not_allowed` | 422 | A client key was given a role. Only server keys have roles. |
         | `idempotency_key_mismatch` | 422 | The idempotency key was already used with a different request. |

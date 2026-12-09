@@ -370,7 +370,9 @@ TypeScript and Python SDKs in `sdks/` evaluate flags with caching, background
 refresh, and fallbacks to defaults. They aren't published to npm or PyPI yet. See
 [.claude/docs/sdks.md](.claude/docs/sdks.md).
 
-Nothing else is planned right now.
+**In flight: segments.** Reusable groups of contexts that flag rules target with
+`in_segment` and `not_in_segment`. The spec is written; the API, dashboard, and seed
+data come next. See [.claude/docs/segments.md](.claude/docs/segments.md).
 
 ## Further docs
 
@@ -387,4 +389,5 @@ decision that needs more than a paragraph here, and link it below.
 - [.claude/docs/dashboard.md](.claude/docs/dashboard.md): how the dashboard calls the API as a member, its pages, and how to add one.
 - [.claude/docs/screenshots.md](.claude/docs/screenshots.md): the dashboard screenshot script, its demo data, and the Actions workflow that runs it.
 - [.claude/docs/sdks.md](.claude/docs/sdks.md): how the TypeScript and Python SDKs cache, refresh, and fall back, and how they're tested.
+- [.claude/docs/segments.md](.claude/docs/segments.md): segments' design decisions and the order of work.
 - [.claude/docs/phase-2-accounts.md](.claude/docs/phase-2-accounts.md): Phase 2 design decisions (organizations, roles, protection) and the order of work.
