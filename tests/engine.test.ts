@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Rule } from "@/db/schema";
-import { bucket, evaluate, rolloutVariation, ruleMatches, type EvaluableConfig } from "@/eval/engine";
+import { bucket, evaluate, rolloutVariation, ruleMatches, segmentContains, type EvaluableConfig, type EvaluableSegment } from "@/eval/engine";
 
 const flag = {
   key: "new-checkout",
@@ -126,5 +126,36 @@ describe("evaluation order", () => {
     const rollout = { bucket_by: "key", weights: [{ variation: "on", weight: 100 }] };
     expect(evaluate("new-checkout", flag, config({ rules: [rule({})], rollout }), other)).toMatchObject({ reason: "ROLLOUT", variation: "on" });
     expect(evaluate("new-checkout", flag, config({ rules: [rule({})] }), other)).toMatchObject({ reason: "DEFAULT", variation: "off" });
+  });
+});
+
+describe("segments", () => {
+  const segment = (s: Partial<EvaluableSegment>): EvaluableSegment => ({ included: [], excluded: [], match: "all", conditions: [], ...s });
+  const pro = { attribute: "plan", operator: "in" as const, values: ["pro"] };
+  const eu = { attribute: "country", operator: "in" as const, values: ["DE", "FR"] };
+
+  it("includes listed keys, even when they're also excluded", () => {
+    const s = segment({ included: ["u1"], excluded: ["u1", "u2"], conditions: [pro] });
+    expect(segmentContains(s, { key: "u1" })).toBe(true);
+    expect(segmentContains(s, { key: "u2", attributes: { plan: "pro" } })).toBe(false);
+  });
+
+  it("holds only included keys when it has no conditions", () => {
+    expect(segmentContains(segment({ included: ["u1"] }), { key: "u2" })).toBe(false);
+  });
+
+  it("matches all or any conditions", () => {
+    const ctx = { key: "u", attributes: { plan: "pro", country: "US" } };
+    expect(segmentContains(segment({ conditions: [pro, eu] }), ctx)).toBe(false);
+    expect(segmentContains(segment({ match: "any", conditions: [pro, eu] }), ctx)).toBe(true);
+  });
+
+  it("checks segment rules, treating a missing segment as empty", () => {
+    const segments = new Map([["pros", segment({ conditions: [pro] })]]);
+    const ctx = { key: "u", attributes: { plan: "pro" } };
+    expect(ruleMatches({ attribute: null, operator: "in_segment", values: ["missing", "pros"] }, ctx, segments)).toBe(true);
+    expect(ruleMatches({ attribute: null, operator: "not_in_segment", values: ["pros"] }, ctx, segments)).toBe(false);
+    expect(ruleMatches({ attribute: null, operator: "in_segment", values: ["missing"] }, ctx, segments)).toBe(false);
+    expect(ruleMatches({ attribute: null, operator: "not_in_segment", values: ["missing"] }, ctx, segments)).toBe(true);
   });
 });

@@ -39,6 +39,23 @@ you ever do.
   `gt`, and `gte` only compare numbers. Mismatched types don't match; they don't
   error.
 
+## Segments (`segmentContains`)
+
+- A rule with `in_segment` or `not_in_segment` has no attribute; its `values`
+  are segment keys. `in_segment` matches if the context is in any of them,
+  `not_in_segment` if it's in none.
+- A context is in a segment if its key is in `included` (this wins over
+  `excluded`); otherwise, if its key isn't in `excluded` and the conditions
+  match: every one for `match: all`, at least one for `any`. A segment with no
+  conditions holds only its included keys.
+- Conditions are matched exactly like attribute rules (`conditionMatches`).
+- The engine gets the project's segments as a map by key. A key that isn't in
+  the map is an empty segment. The API refuses rules that name unknown segments
+  and deletes of segments that rules use, so that only happens if data is
+  edited by hand.
+- `routes/evaluate.ts` loads segments only when a config it evaluates has a
+  segment rule, so flags without segment rules cost no extra query.
+
 ## Bucketing (`bucket`, `rolloutVariation`)
 
 - The bucket is the first 32 bits of SHA-256 of `{flag key}.{value}`, divided by

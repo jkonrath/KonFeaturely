@@ -33,12 +33,14 @@ export const Rollout = z.object({
     .min(1),
 });
 
-export const RuleOperator = z.enum(["in", "not_in", "contains", "starts_with", "ends_with", "lt", "lte", "gt", "gte"]);
+export const ConditionOperator = z.enum(["in", "not_in", "contains", "starts_with", "ends_with", "lt", "lte", "gt", "gte"]);
+export const RuleOperator = z.enum([...ConditionOperator.options, "in_segment", "not_in_segment"]);
 
 export const RuleInput = z.strictObject({
   id: z.string().regex(/^rule_/).optional(),
   description: z.string().max(200).nullable().optional(),
-  attribute: z.string().min(1),
+  // Required for attribute operators; flag-rules.ts checks it (invalid_rule).
+  attribute: z.string().min(1).nullable().optional(),
   operator: RuleOperator,
   values: z.array(z.union([z.string(), z.number(), z.boolean()])).min(1),
   variation: z.string().nullable().optional(),

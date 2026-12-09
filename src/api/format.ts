@@ -1,4 +1,4 @@
-import type { apiKeys, environments, events, flagConfigs, flags, invitations, members, projects, sandboxes, users, webhookDeliveries, webhooks } from "@/db/schema";
+import type { apiKeys, environments, events, flagConfigs, flags, invitations, members, projects, sandboxes, segments, users, webhookDeliveries, webhooks } from "@/db/schema";
 import { keyRole } from "./auth";
 import { iso } from "./time";
 
@@ -102,6 +102,20 @@ export const formatFlagConfig = (c: typeof flagConfigs.$inferSelect) => ({
   rules: c.rules,
   rollout: c.rollout,
   updated_at: iso(c.updatedAt),
+});
+
+export const formatSegment = (s: typeof segments.$inferSelect) => ({
+  id: s.id,
+  project_id: s.projectId,
+  key: s.key,
+  name: s.name,
+  description: s.description,
+  included: s.included,
+  excluded: s.excluded,
+  match: s.match,
+  conditions: s.conditions,
+  created_at: iso(s.createdAt),
+  updated_at: iso(s.updatedAt),
 });
 
 export const formatEvent = (e: typeof events.$inferSelect) => ({

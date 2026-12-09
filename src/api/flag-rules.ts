@@ -56,17 +56,24 @@ function checkRollout(keys: Set<string>, rollout: Rollout, param: string) {
   }
 }
 
-type RuleInput = Omit<Rule, "id" | "description" | "variation" | "rollout"> & {
+type RuleInput = Omit<Rule, "id" | "description" | "attribute" | "variation" | "rollout"> & {
+  attribute?: string | null;
   id?: string;
   description?: string | null;
   variation?: string | null;
   rollout?: Rollout | null;
 };
 
-/** Checks a whole flag config against the flag's variations and assigns rule IDs. */
+export const isSegmentOperator = (operator: Rule["operator"]) => operator === "in_segment" || operator === "not_in_segment";
+
+/**
+ * Checks a whole flag config against the flag's variations and the project's
+ * segment keys, and assigns rule IDs.
+ */
 export function checkConfig(
   variations: Variation[],
   input: { default_variation: string; off_variation: string; rules?: RuleInput[]; rollout?: Rollout | null },
+  segmentKeys: ReadonlySet<string> = new Set(),
 ) {
   const keys = new Set(variations.map((v) => v.key));
   checkVariationKey(keys, input.default_variation, "default_variation");
@@ -78,12 +85,24 @@ export function checkConfig(
     if (hasVariation === hasRollout) {
       throw new ApiError("validation_error", "invalid_rule", "Each rule needs exactly one of variation or rollout.", `rules[${i}]`);
     }
+    if (isSegmentOperator(r.operator)) {
+      if (r.attribute != null) {
+        throw new ApiError("validation_error", "invalid_rule", `A rule with operator ${r.operator} checks segments, so it doesn't take an attribute.`, `rules[${i}].attribute`);
+      }
+      r.values.forEach((v, j) => {
+        if (typeof v !== "string" || !segmentKeys.has(v)) {
+          throw new ApiError("validation_error", "unknown_segment", `No segment with key "${v}" in this project.`, `rules[${i}].values[${j}]`);
+        }
+      });
+    } else if (r.attribute == null) {
+      throw new ApiError("validation_error", "invalid_rule", `A rule with operator ${r.operator} needs an attribute to check.`, `rules[${i}].attribute`);
+    }
     if (hasVariation) checkVariationKey(keys, r.variation!, `rules[${i}].variation`);
     if (hasRollout) checkRollout(keys, r.rollout!, `rules[${i}].rollout`);
     return {
       id: r.id ?? newId("rule"),
       description: r.description ?? null,
-      attribute: r.attribute,
+      attribute: r.attribute ?? null,
       operator: r.operator,
       values: r.values,
       variation: r.variation ?? null,
@@ -110,6 +129,13 @@ export function variationsUsedBy(config: { defaultVariation: string; offVariatio
     addRollout(rule.rollout);
   }
   addRollout(config.rollout);
+  return used;
+}
+
+/** The segment keys a config's rules name. */
+export function segmentsUsedBy(config: { rules: Rule[] }) {
+  const used = new Set<string>();
+  for (const rule of config.rules) if (isSegmentOperator(rule.operator)) rule.values.forEach((v) => used.add(String(v)));
   return used;
 }
 

@@ -159,6 +159,39 @@ describe(`live API at ${BASE_URL}`, () => {
     await contract("POST", `${CONFIG}/toggle`, `${path}/toggle`, { key: ops });
   });
 
+  it("manages segments and targets them", async () => {
+    const SEGMENTS = "/v1/projects/{project}/segments";
+    const SEGMENT = `${SEGMENTS}/{segment}`;
+    const CONFIG = "/v1/projects/{project}/flags/{flag}/environments/{environment}";
+    const segment = `/v1/projects/${project}/segments/beta-testers`;
+    const config = `/v1/projects/${project}/flags/checkout-copy/environments/staging`;
+    const created = await contract("POST", SEGMENTS, `/v1/projects/${project}/segments`, {
+      key: admin,
+      body: { key: "beta-testers", name: "Beta testers", included: ["user-1"], conditions: [{ attribute: "plan", operator: "in", values: ["beta"] }] },
+    });
+    expect(created.status).toBe(201);
+    await contract("GET", SEGMENTS, `/v1/projects/${project}/segments`, { key: admin });
+    const patched = await contract("PATCH", SEGMENT, segment, { key: admin, body: { match: "any" } });
+    expect(patched.json.match).toBe("any");
+
+    await contract("PUT", CONFIG, config, {
+      key: admin,
+      body: { enabled: true, default_variation: "control", off_variation: "control", rules: [{ operator: "in_segment", values: ["beta-testers"], variation: "friendly" }] },
+    });
+    const evaluated = await contract("POST", "/v1/evaluate", "/v1/evaluate", {
+      key: client,
+      body: { project, environment: "staging", flag: "checkout-copy", context: { key: "user-9", attributes: { plan: "beta" } } },
+    });
+    expect(evaluated.json).toMatchObject({ variation: "friendly", reason: "RULE_MATCH" });
+
+    const inUse = await contract("DELETE", SEGMENT, segment, { key: admin });
+    expect(inUse.json.error.code).toBe("segment_in_use");
+    await contract("PUT", CONFIG, config, { key: admin, body: { enabled: false, default_variation: "control", off_variation: "control" } });
+    const deleted = await contract("DELETE", SEGMENT, segment, { key: admin });
+    expect(deleted.status).toBe(204);
+    await contract("GET", SEGMENT, segment, { key: admin });
+  });
+
   it("evaluates flags with the client key", async () => {
     const one = await contract("POST", "/v1/evaluate", "/v1/evaluate", {
       key: client,

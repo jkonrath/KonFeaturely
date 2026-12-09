@@ -40,7 +40,7 @@ purpose to check the 401 keep it. Tests call `deleteExpiredSandboxes()` directly
 
 `deleteOrganization(id)` deletes, in one `db.batch`:
 
-- flag configs, webhook deliveries, webhooks, events, flags, and environments of
+- flag configs, webhook deliveries, webhooks, events, flags, segments, and environments of
   the organization's projects, then the projects;
 - API keys, invitations, members, and idempotency keys (scope `sbx:<id>`);
 - the `sandboxes` row itself, only if it's still unclaimed and expired.

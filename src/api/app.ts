@@ -21,6 +21,7 @@ import { registerFlags } from "./routes/flags";
 import { registerHealth } from "./routes/health";
 import { registerProjects } from "./routes/projects";
 import { registerSandbox } from "./routes/sandbox";
+import { registerSegments } from "./routes/segments";
 import { registerWebhooks } from "./routes/webhooks";
 import { sweepDueDeliveries } from "@/webhooks/deliver";
 import { sweepExpiredSandboxes } from "./sandbox-cleanup";
@@ -86,6 +87,7 @@ export function createApp() {
   registerProjects(app);
   registerEnvironments(app);
   registerFlags(app);
+  registerSegments(app);
   registerFlagConfigs(app);
   registerEvaluate(app);
   registerWebhooks(app);

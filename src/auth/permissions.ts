@@ -9,6 +9,7 @@ export type { Role };
 export type Action =
   | "read" // the organization, members, projects, environments, flags, configs, events
   | "flags.write" // create, change, archive, and unarchive flags
+  | "segments.write" // create, change, and delete segments (protection is checked separately)
   | "configs.write" // change flag configs (protection is checked separately)
   | "projects.manage" // create, change, and delete projects
   | "environments.manage" // create, change, and delete environments
@@ -26,6 +27,7 @@ const RANK: Record<Role, number> = { viewer: 0, editor: 1, admin: 2, owner: 3 };
 const MINIMUM: Record<Action, Role> = {
   read: "viewer",
   "flags.write": "editor",
+  "segments.write": "editor",
   "configs.write": "editor",
   "projects.manage": "admin",
   "environments.manage": "admin",
