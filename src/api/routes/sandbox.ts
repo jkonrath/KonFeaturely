@@ -6,6 +6,7 @@ import { generateKeySecret } from "../auth";
 import type { AppEnv } from "../env";
 import { defaultSlug, formatApiKey, formatProject, formatSandbox } from "../format";
 import { newId } from "../ids";
+import { limitSandboxCreation } from "../rate-limit";
 import { ok } from "../schemas";
 import { demoProjectRows } from "../seed";
 
@@ -31,6 +32,7 @@ async function newKeyRow(sandboxId: string, type: "server" | "client", name: str
 
 export function registerSandbox(app: OpenAPIHono<AppEnv>) {
   app.openapi(createSandbox, async (c) => {
+    await limitSandboxCreation(c);
     const now = new Date();
     const id = newId("sbx");
     const sandbox = {

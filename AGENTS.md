@@ -81,7 +81,7 @@ There are two repos:
 | `src/api/resolve.ts` | Looks up projects, environments, flags, and segments by ID or key, and loads a project's segments. |
 | `src/api/pagination.ts` | Cursor pagination helper. |
 | `src/api/flag-rules.ts` | Validation for variations, targeting rules, and rollouts (the 422 checks). |
-| `src/api/rate-limit.ts` | Rate limit middleware: 60 requests per minute per key, `X-RateLimit-*` headers. |
+| `src/api/rate-limit.ts` | Rate limit middleware: 60 requests per minute per key, `X-RateLimit-*` headers. Also `limitSandboxCreation()`, the hourly sandbox caps. |
 | `src/api/idempotency.ts` | Idempotency-Key middleware: saves and replays POST responses for 24 hours. |
 | `src/api/cors.ts` | `browserCors` and `BROWSER_PATHS`: CORS for the evaluate endpoints and the health check, so web pages can use a client key. |
 | `src/api/empty-body.ts` | `allowEmptyJsonBody`: lets a route with an optional JSON body accept an empty body sent with a JSON content type. |
@@ -124,7 +124,8 @@ There are two repos:
    `c.var.auth` to `{ sandboxId, keyId, keyType, role, actor }`.
 4. `rateLimit` (`src/api/rate-limit.ts`) counts the request against its key (or
    the caller's IP for `POST /v1/sandbox`), sets the `X-RateLimit-*` headers, and
-   returns a 429 over 60 requests per minute. Then `idempotency`
+   returns a 429 over 60 requests per minute. Sandbox creation also has hourly
+   caps (10 per IP, `SANDBOX_HOURLY_LIMIT` for the site). Then `idempotency`
    (`src/api/idempotency.ts`) replays a saved response if a `POST` repeats an
    `Idempotency-Key`. See
    [.claude/docs/rate-limits-idempotency.md](.claude/docs/rate-limits-idempotency.md).
@@ -297,6 +298,7 @@ See [.claude/docs/evaluation.md](.claude/docs/evaluation.md) for the details.
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Vercel (optional) | Turn on "Continue with GitHub". |
 | `BETTER_AUTH_SECRET` | Vercel (optional) | Signs session cookies. Defaults to a hash of `TURSO_AUTH_TOKEN`. |
 | `BETTER_AUTH_URL` | Optional | The site's public URL. Defaults to Vercel's URL for the deploy, or `http://localhost:3000`. |
+| `SANDBOX_HOURLY_LIMIT` | Vercel (optional) | How many sandboxes the whole site can create per hour (default 100). `0` stops new sandboxes. Each IP is also limited to 10 an hour. See [.claude/docs/rate-limits-idempotency.md](.claude/docs/rate-limits-idempotency.md). |
 | `ALLOWED_GITHUB_IDS` | Vercel (optional) | Limits sign-in to these GitHub accounts (numeric user IDs, comma-separated) and turns email sign-in off. Unset means anyone can sign in. The public API and `POST /v1/sandbox` are unaffected. See [.claude/docs/auth.md](.claude/docs/auth.md#limiting-sign-in). |
 
 `.env.example` lists the variables. `.env*` files are gitignored; never commit secrets.

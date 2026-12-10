@@ -44,14 +44,31 @@ describe("rate limits", () => {
     expect(later.res.headers.get("X-RateLimit-Remaining")).toBe("59");
   });
 
-  it("limits sandbox creation per IP address", async () => {
+  it("limits sandbox creation to 10 an hour per IP address", async () => {
     freezeClock();
     const headers = { "X-Forwarded-For": "203.0.113.7, 10.0.0.1" };
-    for (let i = 0; i < 60; i++) await call("POST", "/v1/sandbox", { headers });
+    for (let i = 0; i < 10; i++) expect((await call("POST", "/v1/sandbox", { headers })).status).toBe(201);
     const limited = await contract("POST", "/v1/sandbox", "/v1/sandbox", { headers });
     expect(limited.status).toBe(429);
+    expect(limited.json.error).toMatchObject({ type: "rate_limit_error", code: "rate_limit_exceeded" });
+    expect(limited.res.headers.get("Retry-After")).toBe(String(60 * 60 - 30));
     const elsewhere = await call("POST", "/v1/sandbox", { headers: { "X-Forwarded-For": "198.51.100.2" } });
     expect(elsewhere.status).toBe(201);
+  });
+
+  it("caps sandbox creation for the whole site with SANDBOX_HOURLY_LIMIT", async () => {
+    freezeClock(Date.UTC(2026, 10, 13, 15, 0, 30));
+    vi.stubEnv("SANDBOX_HOURLY_LIMIT", "3");
+    for (let i = 0; i < 3; i++) expect((await call("POST", "/v1/sandbox", { headers: { "X-Forwarded-For": `192.0.2.${i + 50}` } })).status).toBe(201);
+    const limited = await contract("POST", "/v1/sandbox", "/v1/sandbox", { headers: { "X-Forwarded-For": "192.0.2.99" } });
+    expect(limited.status).toBe(429);
+    expect(limited.json.error.message).toMatch(/Too many sandboxes/);
+
+    // 0 turns sandbox creation off.
+    vi.stubEnv("SANDBOX_HOURLY_LIMIT", "0");
+    vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 10, 13, 16, 0, 30));
+    expect((await call("POST", "/v1/sandbox", { headers: { "X-Forwarded-For": "192.0.2.100" } })).status).toBe(429);
+    vi.unstubAllEnvs();
   });
 
   it("doesn't limit the health check", async () => {
