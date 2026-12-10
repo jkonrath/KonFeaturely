@@ -57,7 +57,25 @@ export function signInMethods() {
   return { email: emailEnabled(), github: githubCredentials() !== null };
 }
 
-/** Email works with a Resend key. Outside Vercel, emails are logged instead of sent. */
+/**
+ * Email works with a Resend key. Outside Vercel, emails are logged instead of
+ * sent. It's off while sign-in is limited to listed GitHub accounts.
+ */
 export function emailEnabled() {
+  if (allowedGithubIds()) return false;
   return Boolean(env("RESEND_API_KEY")) || !process.env.VERCEL;
+}
+
+/**
+ * The GitHub accounts allowed to sign in, by GitHub's numeric user ID, from
+ * ALLOWED_GITHUB_IDS (comma- or space-separated). Null when it's unset, which
+ * means anyone can sign in. When it's set, email sign-in is off, and only these
+ * GitHub accounts can sign in or stay signed in. IDs are used instead of
+ * usernames because a username can be renamed and then claimed by someone else.
+ */
+export function allowedGithubIds(): Set<string> | null {
+  const raw = env("ALLOWED_GITHUB_IDS");
+  if (!raw) return null;
+  const ids = raw.split(/[\s,]+/).filter(Boolean);
+  return ids.length ? new Set(ids) : null;
 }
