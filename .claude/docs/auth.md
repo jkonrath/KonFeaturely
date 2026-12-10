@@ -56,6 +56,41 @@ a fallback so a deploy without them still works:
 | Cookie signing key (`BETTER_AUTH_SECRET`) | A SHA-256 of `TURSO_AUTH_TOKEN`, so production needs no extra secret. Rotating the Turso token signs everyone out. |
 | `RESEND_API_KEY` | Email sign-in is hidden on Vercel. Locally, emails are printed in the terminal, so you can copy the link. |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | The GitHub button is hidden. |
+| `ALLOWED_GITHUB_IDS` | Anyone can sign in. See [Limiting sign-in](#limiting-sign-in). |
+
+## Limiting sign-in
+
+`ALLOWED_GITHUB_IDS` closes the dashboard to everyone but the listed GitHub
+accounts, for when the site is public but shouldn't take new users yet. It's
+read on every request, so setting or clearing it in Vercel takes effect at the
+next deploy with no code change. While it's set:
+
+- Only GitHub accounts whose numeric user ID is listed can sign in. The check is
+  Better Auth's `user.validateUserInfo` hook in `src/auth/auth.ts`, which runs
+  for new users, newly linked accounts, and every returning GitHub sign-in,
+  with GitHub's fresh profile. Anyone else lands on `/sign-in?error=sign_in_closed`
+  and no user is created.
+- Email sign-in is off: the form is hidden (`emailEnabled()`), and a `hooks.before`
+  middleware refuses `/sign-in/magic-link` with a 403, so no links are emailed.
+- Sessions from before the list was set stop working: `currentUser()` checks
+  `mayStaySignedIn()`, which needs the user to have a listed GitHub account
+  linked (one indexed query per page). Their session rows stay until they expire.
+- Invitations can still be created through the API, but accepting one needs a
+  sign-in, so invited people outside the list can't get in.
+- The API is unaffected: `POST /v1/sandbox`, API keys, `/openapi.yaml`, and the
+  live contract tests keep working.
+
+**Why IDs, not usernames.** A GitHub username can be renamed and then claimed by
+someone else; the numeric ID never changes, and it's what Better Auth stores as
+`accounts.account_id`, so the per-request check needs no extra column. To find an
+account's ID, open `https://api.github.com/users/<username>` and read `id`.
+
+**Why not Vercel Deployment Protection.** It puts a Vercel login in front of the
+whole site, which would also block the public API, the `/openapi.yaml` URL the
+docs repo imports, and the live contract tests after each deploy.
+
+Tests: `tests/auth-allowlist.test.ts` runs whole GitHub sign-ins with GitHub's
+side faked.
 
 ## One-time setup (project owner)
 

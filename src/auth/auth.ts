@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins/magic-link";
@@ -6,7 +7,7 @@ import { newId } from "@/api/ids";
 import { getDb } from "@/db/client";
 import { accounts, authRateLimits, sessions, users, verifications } from "@/db/schema";
 import { sendSignInEmail } from "@/email/invitations";
-import { authSecret, baseUrl, githubCredentials, trustedOrigins } from "./config";
+import { allowedGithubIds, authSecret, baseUrl, githubCredentials, trustedOrigins } from "./config";
 
 // Better Auth handles sign-in only: users, sessions, linked accounts, and the
 // emailed sign-in link. Organizations, members, roles, and invitations are our
@@ -32,6 +33,27 @@ function createAuth() {
     // Someone who signs in with GitHub and with an email link is one user,
     // because GitHub only reports verified email addresses.
     account: { accountLinking: { enabled: true, trustedProviders: ["github"] } },
+    // While ALLOWED_GITHUB_IDS is set, only those GitHub accounts get in. This
+    // runs when a user is created, when GitHub is linked to an existing user,
+    // and on every returning GitHub sign-in, with GitHub's fresh profile.
+    user: {
+      validateUserInfo: ({ source }) => {
+        const allowed = allowedGithubIds();
+        if (!allowed) return;
+        const id = source.method === "oauth" && source.oauth?.providerId === "github" ? source.oauth.profile?.id : undefined;
+        if (id === undefined || id === null || !allowed.has(String(id))) {
+          return { error: "sign_in_closed", errorDescription: "Sign-in is limited to invited accounts right now." };
+        }
+      },
+    },
+    // Email sign-in is off while sign-in is limited, so no links go out.
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (allowedGithubIds() && ctx.path.startsWith("/sign-in/magic-link")) {
+          throw new APIError("FORBIDDEN", { code: "sign_in_closed", message: "Email sign-in is turned off right now." });
+        }
+      }),
+    },
     plugins: [
       magicLink({
         expiresIn: 15 * 60,

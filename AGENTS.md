@@ -67,7 +67,7 @@ There are two repos:
 | `src/dashboard/types.ts` | The API's response shapes, as the dashboard reads them. |
 | `src/auth/auth.ts` | `getAuth()`, the Better Auth instance. |
 | `src/auth/config.ts` | Sign-in settings read from the environment, each with a safe fallback. |
-| `src/auth/session.ts` | `currentUser()`, `requireUser()`, and `signOut()` for server components and actions. |
+| `src/auth/session.ts` | `currentUser()`, `requireUser()`, and `signOut()` for server components and actions. `currentUser()` also applies the `ALLOWED_GITHUB_IDS` sign-in limit. |
 | `src/auth/accounts.ts` | `claimSandbox()`, `createOrganization()`, `acceptInvitation()`, `listMemberships()`. No HTTP code. |
 | `src/api/app.ts` | Builds the Hono app: request IDs, auth middleware, route registration, 400/404/500 handling. |
 | `src/api/routes/` | One file per resource. Each exports a `register*` function that adds its routes. |
@@ -297,6 +297,7 @@ See [.claude/docs/evaluation.md](.claude/docs/evaluation.md) for the details.
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Vercel (optional) | Turn on "Continue with GitHub". |
 | `BETTER_AUTH_SECRET` | Vercel (optional) | Signs session cookies. Defaults to a hash of `TURSO_AUTH_TOKEN`. |
 | `BETTER_AUTH_URL` | Optional | The site's public URL. Defaults to Vercel's URL for the deploy, or `http://localhost:3000`. |
+| `ALLOWED_GITHUB_IDS` | Vercel (optional) | Limits sign-in to these GitHub accounts (numeric user IDs, comma-separated) and turns email sign-in off. Unset means anyone can sign in. The public API and `POST /v1/sandbox` are unaffected. See [.claude/docs/auth.md](.claude/docs/auth.md#limiting-sign-in). |
 
 `.env.example` lists the variables. `.env*` files are gitignored; never commit secrets.
 
