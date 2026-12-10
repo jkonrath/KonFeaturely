@@ -1,8 +1,9 @@
 # KonFeaturely
 
-A small demo feature-flag API, built spec-first to showcase API documentation.
-Teams create flags per project and environment, set targeting rules and percentage
+A small demo feature-flag API. Teams create flags per project and environment, set targeting rules and percentage
 rollouts, and evaluate flags for a user or any other context.
+
+This was built spec-first to showcase API documentation. You probably don't want to actually use this for anything important.
 
 ## Repository layout
 
