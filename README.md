@@ -40,3 +40,7 @@ In production, set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` (see `.env.exampl
 npm run lint:spec      # lint the spec and check every example against its schema
 npm run preview:spec   # browse the spec as reference docs on localhost
 ```
+
+## License
+
+KonFeaturely is released under the [MIT License](LICENSE). Copyright (c) 2026 Jon Konrath.

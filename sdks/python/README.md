@@ -77,3 +77,7 @@ python -m unittest discover -s sdks/python/tests
 ```
 
 The repo's `npm test` also runs these against the real API.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -55,6 +55,7 @@ There are two repos:
 
 | Path | What's there |
 | --- | --- |
+| `LICENSE` | The MIT License (copyright 2026 Jon Konrath). Copies sit in `sdks/typescript/` and `sdks/python/` so each published package ships one; keep all three identical. |
 | `openapi/konfeaturely.yaml` | The spec. It's the source of truth for every endpoint, schema, and error code. Each deploy serves it at `/openapi.yaml` (copied to the gitignored `public/openapi.yaml` by `npm run spec:copy`). |
 | `app/v1/[[...route]]/route.ts` | The only Next.js route that matters: it hands every `/v1/*` request to the Hono app. |
 | `app/layout.tsx`, `app/globals.css` | The root layout and Tailwind. |
@@ -189,6 +190,8 @@ organization always keeps at least one owner (`last_owner`, 409).
   underscores, so the two never collide.
 - **API key secrets** start with `kf_sk_` (server) or `kf_ck_` (client). Only the
   SHA-256 hash and a 10-character prefix are stored. The secret is shown once.
+- **License.** The project is MIT. The root `package.json`, both SDK manifests,
+  and the spec's `info.license` all say `MIT`; keep them in step with `LICENSE`.
 - **Timestamps** are stored as Unix milliseconds and returned as ISO 8601 UTC to
   the second, through `iso()` in `src/api/time.ts`.
 - **Responses** use snake_case. Build them with the `format*` functions, not

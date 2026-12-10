@@ -85,3 +85,7 @@ app.get("/checkout", async (req, res) => {
 
 The API allows 60 requests a minute per key. The default refresh of once a
 minute uses one of them per running app.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
