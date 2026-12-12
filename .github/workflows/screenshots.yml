@@ -6,6 +6,11 @@ name: Dashboard screenshots
 on:
   workflow_dispatch:
 
+# Read-only token: nothing here needs to write to the repo, and PRs from forks
+# should never get more.
+permissions:
+  contents: read
+
 jobs:
   screenshots:
     runs-on: ubuntu-latest

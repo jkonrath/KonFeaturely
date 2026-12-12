@@ -125,6 +125,9 @@ info:
     includes `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`.
     When you go over the limit, you get a `429` with a `Retry-After` header.
 
+    Creating a sandbox needs no key, so `POST /v1/sandbox` is limited by IP
+    address instead: 60 requests a minute and 10 new sandboxes an hour.
+
     ## Idempotency
 
     Every `POST` accepts an optional `Idempotency-Key` header. If you retry a request
@@ -257,6 +260,10 @@ paths:
         with three environments and a handful of flags. Needs no authentication.
 
         The key secrets appear only in this response. Store them somewhere safe.
+
+        Each IP address can create 10 sandboxes an hour, and the whole service
+        has an hourly limit too. Over either limit, you get a `429` with a
+        `Retry-After` header.
       tags: [Sandbox]
       security: []
       parameters:

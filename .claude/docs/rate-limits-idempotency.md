@@ -17,10 +17,21 @@ Vercel runs many short-lived serverless instances that share nothing in memory.
   A request that fails authentication isn't counted either, and neither are the
   dashboard's in-process calls (`actor.type === "user"`): one page load can make
   dozens of them, and they need a signed-in session anyway.
+- **Sandbox creation caps:** `POST /v1/sandbox` also calls
+  `limitSandboxCreation()` before it writes anything: 10 new sandboxes per IP
+  per hour (`sandbox-ip:<address>`), then a site-wide count (`sandbox-site`)
+  against `SANDBOX_HOURLY_LIMIT` (default 100; `0` turns creation off). These
+  use hourly windows in the same table. The site-wide count only goes up when
+  the per-IP check passes, so one caller can't burn everyone's allowance by
+  retrying. Each sandbox writes about 25 rows, so these caps are what keep a
+  script from filling Turso's monthly write quota. The trade-off: someone with
+  many IP addresses can use up the hour's allowance and make other people wait.
+  Like the per-minute limit, requests without an IP (tests) aren't counted.
 - **Storage:** the `rate_limits` table, one row per bucket per window. Each
   request does a single upsert (`INSERT ... ON CONFLICT DO UPDATE SET count =
   count + 1 RETURNING count`), so concurrent requests can't lose counts.
-  About 1 in 100 requests deletes rows from older windows.
+  About 1 in 100 requests deletes rows more than an hour old (not just older
+  minutes, because the sandbox caps count by the hour).
 - **Headers:** `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and
   `X-RateLimit-Reset` go on every counted response, errors included. A 429 also
   gets `Retry-After` (seconds until the window resets, at least 1).

@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
 
+# Read-only token: nothing here needs to write to the repo, and PRs from forks
+# should never get more.
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
